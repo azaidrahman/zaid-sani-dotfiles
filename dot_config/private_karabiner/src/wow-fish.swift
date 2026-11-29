@@ -10,6 +10,7 @@ import CoreAudio
 // first run.
 //
 //   wow-fish [--threshold <dBFS>] [--limit <minutes>]
+//   wow-fish --demo
 //
 // The splash is a burst of noise with much energy above 4 kHz. Most other
 // sounds of the game are lower. Thus the binary sends the audio through a
@@ -119,7 +120,7 @@ func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Doubl
     shownPanel?.orderOut(nil)
     hideWork?.cancel()
 
-    let width: CGFloat = big ? 340 : 260
+    let width: CGFloat = big ? 390 : 260
     let height: CGFloat = big ? 96 : 62
     let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
     root.wantsLayer = true
@@ -187,6 +188,20 @@ func stop(_ reason: String) -> Never {
 func stopWithPanel(_ reason: String, detail: String) {
     show(title: "Fishing mode off", detail: detail, dot: hudGray(0.5, 1), big: false, seconds: 1)
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { stop(reason) }
+}
+
+// --demo shows each panel one time, without the game and without audio.
+if CommandLine.arguments.contains("--demo") {
+    show(title: "Fishing mode on", detail: "hyper+F2 to stop", dot: hudAccent, big: false, seconds: 1.2)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        show(title: "Fish on!", detail: "Double-tap Right Shift to loot and cast again", dot: hudGreen, big: true, seconds: 2.5)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
+        show(title: "Fishing mode off", detail: "hyper+F2 to start again", dot: hudGray(0.5, 1),
+             big: false, seconds: 1)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 7) { exit(0) }
+    app.run()
 }
 
 // MARK: - Game and permission checks
@@ -362,7 +377,7 @@ func heard(peak: Float) {
     if now.timeIntervalSince(lastSplash) < splashIgnore { return }
     lastSplash = now
     log(String(format: "splash %.1f dB", peak))
-    show(title: "Fish on!", detail: "Double-tap Right Shift to loot", dot: hudGreen, big: true, seconds: 2.5)
+    show(title: "Fish on!", detail: "Double-tap Right Shift to loot and cast again", dot: hudGreen, big: true, seconds: 2.5)
 }
 
 // Read new lines of the wow-key log. A "pushed" line is a cast or a loot.

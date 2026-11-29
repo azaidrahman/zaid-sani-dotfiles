@@ -7,14 +7,51 @@ import ApplicationServices
 // Karabiner runs it on a double-tap of Right Shift outside the game, for the
 // fishing bind on F19:
 //
-//   1. Keep the focused window and the pointer position.
-//   2. Focus the game and push the key one time.
-//   3. Focus the window from step 1, and put the pointer back.
+//   1. Read the state of the game from two small screenshots (see below).
+//   2. Keep the focused window and the pointer position.
+//   3. Focus the game and push the key.
+//   4. If you were fishing before step 3, the push looted the catch. Wait
+//      until the cast bar goes away, wait for the recast delay, and push the
+//      key again to cast again.
+//   5. Focus the window from step 2, and put the pointer back.
 //
-//   wow-key [--key <name>]
+//   wow-key [--key <name>] [--recast-delay <seconds>]
+//   wow-key --state
+//   wow-key --calibrate
 //
-// The default key is F19. If the game does not run, the binary does nothing. While a run is active, a new run exits at once, so
-// repeated taps do not stack runs.
+// The default key is F19, and the default recast delay is 1 second. If the
+// game does not run, the binary does nothing. While a run is active, a new
+// run exits at once, so repeated taps do not stack runs.
+//
+// The state of the game:
+//
+//   fishing  The cast bar shows, with the fishing pole icon. Loot and cast
+//            again.
+//   casting  The cast bar shows, with another icon, for example cooking.
+//            Push nothing.
+//   eating   The food buff (fork and knife) is in the buff row. Eating shows
+//            no cast bar. Push nothing, because a cast stops the meal.
+//   idle     None of the above. Push the key one time, to cast.
+//
+// The game stays visible on its monitor while another app has the focus, so
+// the binary reads the state before step 3. A test recording gave these
+// values:
+//
+//   fishing pole icon  5.8 while fishing, 31 or more for other pictures
+//   gold border        both lines gold while the bar shows
+//   food icon          37 or more for other buffs
+//
+// The reference pictures are in ~/.local/state/wow-key/: castbar.png for
+// the fishing pole icon (castBarIcon), food.png for the center of the food
+// icon. --calibrate saves a new castbar.png. Run it while you fish, for
+// example after a move of the cast bar. Without castbar.png, the binary
+// pushes the key one time only. Without food.png, it does not look for the
+// food buff. Each check writes its values to the log. --state prints the
+// state and exits.
+//
+// The screenshots need the Screen Recording permission. Without it, macOS
+// gives a picture without the game. Then the state is idle, and the binary
+// pushes the key one time only.
 //
 // Use F13 or F16 to F20 for a bind that only this binary pushes. No keyboard
 // has these keys. Do not use F14 or F15, because macOS uses them for the
@@ -38,6 +75,26 @@ let gamePrefix = "com.blizzard.worldofwarcraft"
 let aerospace = "/opt/homebrew/bin/aerospace"
 let lockFile = "/tmp/wow-key.lock"
 let logFile = ("~/Library/Logs/wow-key.log" as NSString).expandingTildeInPath
+
+// Rectangles are in points from the top-left corner of the main display.
+// The game is on the main display.
+let stateDir = ("~/.local/state/wow-key" as NSString).expandingTildeInPath
+
+// The cast bar. The fishing pole icon is at the left end. The bar has a
+// gold line at the top (rows 11 and 12) and at the bottom (rows 38 and 39).
+let castBarArea = CGRect(x: 790, y: 735, width: 340, height: 50)
+let castBarIcon = CGRect(x: 20, y: 14, width: 26, height: 24)   // in castBarArea
+let goldRows = [11, 12, 38, 39]
+let goldColors = [(92, 78, 57), (100, 84, 60), (63, 57, 46), (57, 52, 42)]   // RGB of each row
+let goldTolerance = 18
+let goldColumns = 60..<300
+let castBarReference = stateDir + "/castbar.png"
+let castBarLimit = 15.0
+
+// The buff row, at the left of the minimap.
+let buffArea = CGRect(x: 1370, y: 0, width: 250, height: 40)
+let foodReference = stateDir + "/food.png"
+let foodLimit = 22.0
 
 // Virtual key codes from HIToolbox Events.h.
 let keyCodes: [String: CGKeyCode] = [
@@ -111,11 +168,15 @@ func press(_ code: CGKeyCode) {
 // and a focus command for that window does nothing. In both cases, open the
 // app. macOS ignores NSRunningApplication.activate() from a background
 // process, but it obeys `open`.
+//
+// If AeroSpace is out of date (trustAero is false), open the app first, and
+// then focus the window with AeroSpace. That order does not wait for a focus
+// command that does nothing.
 @discardableResult
-func focus(window: String?, app: NSRunningApplication?) -> Bool {
+func focus(window: String?, app: NSRunningApplication?, trustAero: Bool = true) -> Bool {
     guard let app else { return false }
     let pid = app.processIdentifier
-    if let window, aero(["focus", "--window-id", window]) != nil,
+    if trustAero, let window, aero(["focus", "--window-id", window]) != nil,
        waitForFront(pid, tries: 15) { return true }
     guard let bundle = app.bundleIdentifier else { return false }
     let process = Process()
@@ -123,12 +184,180 @@ func focus(window: String?, app: NSRunningApplication?) -> Bool {
     process.arguments = ["-b", bundle]
     try? process.run()
     process.waitUntilExit()
-    return waitForFront(pid)
+    let inFront = waitForFront(pid)
+    if !trustAero, let window { _ = aero(["focus", "--window-id", window]) }
+    return inFront
+}
+
+// An RGBA picture.
+struct Picture {
+    let width: Int, height: Int
+    let pixels: [UInt8]
+
+    func rgb(_ x: Int, _ y: Int) -> (Int, Int, Int) {
+        let i = (y * width + x) * 4
+        return (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+    }
+}
+
+// Read a picture file, and draw it at its own size in RGBA.
+func readPicture(_ path: String) -> Picture? {
+    guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { return nil }
+    let w = image.width, h = image.height
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+        guard let context = CGContext(data: buffer.baseAddress, width: w, height: h,
+                                      bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    return drawn ? Picture(width: w, height: h, pixels: pixels) : nil
+}
+
+func screencapture(_ r: CGRect, to path: String) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    process.arguments = ["-x", "-t", "png",
+                         "-R\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))", path]
+    do { try process.run() } catch { return false }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
+// Take a screenshot of a rectangle of the screen.
+func capture(_ r: CGRect) -> Picture? {
+    let path = NSTemporaryDirectory() + "wow-key-\(getpid()).png"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    guard screencapture(r, to: path), let picture = readPicture(path),
+          picture.width == Int(r.width), picture.height == Int(r.height)
+    else { return nil }
+    return picture
+}
+
+let castBarReferencePicture = readPicture(castBarReference)
+let foodReferencePicture = readPicture(foodReference)
+
+// The mean difference of the RGB values of the fishing pole icon.
+func iconDifference(_ bar: Picture, _ reference: Picture) -> Double {
+    let ox = Int(castBarIcon.minX), oy = Int(castBarIcon.minY)
+    var total = 0
+    for y in 0..<reference.height {
+        for x in 0..<reference.width {
+            let a = bar.rgb(ox + x, oy + y), b = reference.rgb(x, y)
+            total += abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2)
+        }
+    }
+    return Double(total) / Double(reference.width * reference.height * 3)
+}
+
+// True if most pixels of each gold row have the color of that row of the
+// border. A test for "a warm color" is not sufficient: a wood floor or a map
+// behind the bar also passes it. In the test recording and the screenshots,
+// this rule found the border in each picture with the bar, and in no other
+// picture.
+func goldBorderShows(_ bar: Picture) -> Bool {
+    zip(goldRows, goldColors).allSatisfy { y, color in
+        let gold = goldColumns.filter { x in
+            let (r, g, b) = bar.rgb(x, y)
+            return abs(r - color.0) <= goldTolerance && abs(g - color.1) <= goldTolerance
+                && abs(b - color.2) <= goldTolerance
+        }.count
+        return Double(gold) > 0.8 * Double(goldColumns.count)
+    }
+}
+
+// The timer of a buff draws a yellow line across its icon. Skip it.
+func isYellow(_ c: (Int, Int, Int)) -> Bool { c.0 > 170 && c.1 > 140 && c.2 < 90 }
+
+// The best match of the food icon in the buff row. The match uses a round
+// mask, because the corners of the template show the background.
+func foodDifference(_ row: Picture, _ reference: Picture) -> Double {
+    let n = reference.width
+    let center = Double(n - 1) / 2
+    var mask: [(Int, Int)] = []
+    for y in 0..<n {
+        for x in 0..<n where hypot(Double(x) - center, Double(y) - center) <= Double(n) / 2 - 1.5 {
+            mask.append((x, y))
+        }
+    }
+    var best = Double.infinity
+    for oy in 0...(row.height - n) {
+        for ox in 0...(row.width - n) {
+            var total = 0, count = 0
+            for (x, y) in mask {
+                let a = row.rgb(ox + x, oy + y), b = reference.rgb(x, y)
+                if isYellow(a) || isYellow(b) { continue }
+                total += abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2)
+                count += 3
+            }
+            if count > 0 { best = min(best, Double(total) / Double(count)) }
+        }
+    }
+    return best
+}
+
+enum GameState: String { case fishing, casting, eating, idle }
+
+// Read the state of the game. The food check runs only if no cast bar shows.
+func readState(checkFood: Bool = true) -> GameState {
+    var notes: [String] = []
+    defer { log("state: " + notes.joined(separator: ", ")) }
+    if let bar = capture(castBarArea) {
+        let border = goldBorderShows(bar)
+        notes.append("border \(border ? "gold" : "none")")
+        if let reference = castBarReferencePicture {
+            let difference = iconDifference(bar, reference)
+            notes.append(String(format: "icon %.1f", difference))
+            if difference < castBarLimit { notes.append("fishing"); return .fishing }
+        }
+        if border { notes.append("casting"); return .casting }
+    } else {
+        notes.append("no screenshot of the cast bar")
+    }
+    if checkFood, let reference = foodReferencePicture, let row = capture(buffArea) {
+        let difference = foodDifference(row, reference)
+        notes.append(String(format: "food %.1f", difference))
+        if difference < foodLimit { notes.append("eating"); return .eating }
+    }
+    notes.append("idle")
+    return .idle
+}
+
+// Read the cast bar again and again, until fishing starts or stops.
+func waitForFishing(_ wanted: Bool, seconds: Double) -> Bool {
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end {
+        if (readState(checkFood: false) == .fishing) == wanted { return true }
+        usleep(100_000)
+    }
+    return false
 }
 
 // --- Main ---
 
+if CommandLine.arguments.contains("--calibrate") {
+    try? FileManager.default.createDirectory(atPath: stateDir, withIntermediateDirectories: true)
+    let r = castBarIcon.offsetBy(dx: castBarArea.minX, dy: castBarArea.minY)
+    guard screencapture(r, to: castBarReference) else {
+        FileHandle.standardError.write(Data("wow-key: the screenshot failed\n".utf8))
+        exit(1)
+    }
+    print("wow-key: saved \(castBarReference)")
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--state") {
+    print(readState().rawValue)
+    exit(0)
+}
+
 let keyName = (flag("--key") ?? "f19").lowercased()
+let recastDelay = flag("--recast-delay").flatMap(Double.init).map { max(0, $0) } ?? 1
 guard let keyCode = keyCodes[keyName] else {
     FileHandle.standardError.write(Data("wow-key: unknown key \(keyName)\n".utf8))
     exit(2)
@@ -160,6 +389,13 @@ let gameWindow = aero(["list-windows", "--monitor", "all", "--app-bundle-id", ga
                        "--format", "%{window-id}"])?
     .split(separator: "\n").first.map(String.init)
 
+// Read the state before the focus change, so that it adds no time in the game.
+let state = readState()
+if state == .casting || state == .eating {
+    log("\(state.rawValue), so no push")
+    exit(0)
+}
+
 // If the game is already in front, push the key and do not change the focus.
 let wasInFront = previousApp?.processIdentifier == game.processIdentifier
 if !wasInFront {
@@ -175,9 +411,23 @@ if !wasInFront {
 press(keyCode)
 log("pushed \(keyName)")
 
+// The push looted the catch, or stopped the cast. Cast again.
+if state == .fishing {
+    if waitForFishing(false, seconds: 2.5) {
+        usleep(UInt32(recastDelay * 1_000_000))
+        press(keyCode)
+        log("pushed \(keyName) to cast again")
+        if !waitForFishing(true, seconds: 1.5) { log("no cast bar after the new cast") }
+    } else {
+        log("the cast bar did not go away, so no new cast")
+    }
+}
+
 if !wasInFront {
     usleep(50_000)
-    if !focus(window: previousWindow, app: previousApp) {
+    // AeroSpace does not see the game when it is in macOS full screen. Then
+    // AeroSpace still thinks that the first window has the focus.
+    if !focus(window: previousWindow, app: previousApp, trustAero: gameWindow != nil) {
         log("could not focus \(previousApp?.bundleIdentifier ?? "the first app") again")
     }
     // Wait for the pointer move of AeroSpace, then put the pointer back.
