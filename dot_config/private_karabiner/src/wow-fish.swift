@@ -11,31 +11,44 @@ import CoreAudio
 //
 //   wow-fish [--limit <minutes>]
 //   wow-fish --demo
+//   wow-fish --replay <recording>
+//
+// --replay runs the rules over a recording and prints the time of each
+// splash, without the game. It does not know the key pushes, so it also
+// prints the cast sounds that the live binary ignores. Use it to tune the
+// rules.
 //
 // Two rules look for the splash. Each rule sends the audio through its own
-// filter, and measures the level in windows of 50 ms. A burst starts when a
-// window is above the threshold of the rule. It ends when a window is more
-// than 4 dB below the threshold. A burst with enough windows above the
-// threshold is a splash.
+// filter, and measures the level in windows of 50 ms. If enough windows of
+// the last second (20 windows) are above the threshold of the rule, it is a
+// splash. The windows do not need to be in a row, because a quiet splash
+// comes in short parts with gaps.
 //
-//   loud   above 4 kHz, -40 dBFS, 8 windows. Most splashes are loud noise
+//   loud   above 4 kHz, -40 dBFS, 6 windows. Most splashes are loud noise
 //          with much energy above 4 kHz.
-//   quiet  1 to 2 kHz, -33 dBFS, 6 windows. Some splashes are quieter, and
+//   quiet  1 to 2 kHz, -35 dBFS, 4 windows. Some splashes are quieter, and
 //          above 4 kHz they are as loud as other sounds of the game. At 1 to
 //          2 kHz they are about 6 dB louder than those sounds.
 //
-// Two recordings (7 minutes, 19 catches) gave these results: the loud rule
-// found 17 splashes, the two rules together found all 19, and neither rule
-// fired on another sound. The quiet rule had only 2 examples, so its values
-// are a first guess.
+// Three recordings (27 minutes, 74 loots) gave these results: the two rules
+// found 66 splashes, and fired on no other sound. Of the 8 other loots, 5
+// had no splash sound at all. Many values near these values gave the same
+// result.
 //
 // The binary ignores the first 3 seconds after each key push of wow-key (it
 // reads the log of wow-key), because of the cast sound. After a splash, it
 // ignores the next 6 seconds.
 //
 // Each splash goes to ~/Library/Logs/wow-fish.log, with the rule and its peak
-// level. Each burst of 2 windows or more that is too short also goes to the
-// log. Use the log to tune the rules.
+// level. A sound that had 2 windows or more above the threshold, but not
+// enough, also goes to the log. Use the log to tune the rules.
+//
+// The splash panel takes the keyboard, without a change of the active app
+// (a nonactivating panel). Space or Return runs wow-key, which loots and
+// casts again, and then the focus goes back to the app that was active. Any
+// other key closes the panel, and that key is lost. The panel also closes
+// after 8 seconds, or when wow-key pushes the key for another reason, for
+// example a double-tap of Right Shift.
 //
 // The binary stops when the game quits, or after --limit minutes (default
 // 180).
@@ -49,8 +62,10 @@ let logFile = ("~/Library/Logs/wow-fish.log" as NSString).expandingTildeInPath
 let keyLog = ("~/Library/Logs/wow-key.log" as NSString).expandingTildeInPath
 
 let windowSeconds = 0.05
-let hysteresis: Float = 4
+let windowsPerSecond = 20
 let castIgnore: TimeInterval = 3
+let wowKey = ("~/.config/karabiner/scripts/wow-key" as NSString).expandingTildeInPath
+let fishPanelSeconds = 8.0
 let splashIgnore: TimeInterval = 6
 
 func log(_ message: String) {
@@ -85,8 +100,9 @@ func runningPid() -> pid_t? {
     return String(cString: name) == "wow-fish" ? pid : nil
 }
 
-// Toggle: if a run is active, stop it.
-if let pid = runningPid() {
+// Toggle: if a run is active, stop it. --demo and --replay leave it alone.
+let isTool = CommandLine.arguments.contains("--demo") || CommandLine.arguments.contains("--replay")
+if !isTool, let pid = runningPid() {
     kill(pid, SIGTERM)
     exit(0)
 }
@@ -118,8 +134,24 @@ func screenUnderPointer() -> NSScreen? {
 var shownPanel: NSPanel?
 var hideWork: DispatchWorkItem?
 
+// A panel that can become the key window, so that it gets the keys. With
+// .nonactivatingPanel, the app that was active stays active.
+final class KeyPanel: NSPanel {
+    var onKey: ((NSEvent) -> Void)?
+    override var canBecomeKey: Bool { true }
+    override func keyDown(with event: NSEvent) { onKey?(event) }
+}
+
+func hidePanel() {
+    hideWork?.cancel()
+    shownPanel?.orderOut(nil)
+    shownPanel = nil
+}
+
 // Show a panel in the middle of the screen under the pointer, then fade it.
-func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Double) {
+// If onKey is set, the panel takes the keyboard and sends each key to onKey.
+func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Double,
+          onKey: ((NSEvent) -> Void)? = nil) {
     shownPanel?.orderOut(nil)
     hideWork?.cancel()
 
@@ -153,8 +185,16 @@ func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Doubl
                                width: width - dotSize - 52, height: 17)
     root.addSubview(detailLabel)
 
-    let panel = NSPanel(contentRect: root.frame, styleMask: [.borderless, .nonactivatingPanel],
+    let panel: NSPanel
+    if let onKey {
+        let keyPanel = KeyPanel(contentRect: root.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+        keyPanel.onKey = onKey
+        panel = keyPanel
+    } else {
+        panel = NSPanel(contentRect: root.frame, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
+    }
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.level = .screenSaver
@@ -167,7 +207,11 @@ func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Doubl
         panel.setFrameOrigin(NSPoint(x: f.midX - width / 2, y: f.midY - height / 2))
     }
     panel.alphaValue = 1
-    panel.orderFrontRegardless()
+    if onKey != nil {
+        panel.makeKeyAndOrderFront(nil)
+    } else {
+        panel.orderFrontRegardless()
+    }
     shownPanel = panel
 
     let work = DispatchWorkItem {
@@ -176,6 +220,7 @@ func show(title: String, detail: String, dot: NSColor, big: Bool, seconds: Doubl
             panel.animator().alphaValue = 0
         }, completionHandler: {
             panel.orderOut(nil)
+            if shownPanel === panel { shownPanel = nil }
         })
     }
     hideWork = work
@@ -193,17 +238,79 @@ func stopWithPanel(_ reason: String, detail: String) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { stop(reason) }
 }
 
+// The splash panel. Space or Return (also on the keypad) loots and casts
+// again. In the demo, it shows a panel instead.
+func showFishPanel(demo: Bool) {
+    show(title: "Fish on!", detail: "Space: loot and cast again · other keys close",
+         dot: hudGreen, big: true, seconds: fishPanelSeconds) { event in
+        hidePanel()
+        guard [49, 36, 76].contains(event.keyCode) else { return }
+        if demo {
+            show(title: "Demo: Space works", detail: "wow-key would loot and cast again",
+                 dot: hudAccent, big: false, seconds: 1.5)
+            return
+        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: wowKey)
+        process.arguments = ["--key", "f19"]
+        do { try process.run() } catch { log("could not run wow-key: \(error)") }
+    }
+}
+
+func makeRules(rate: Double) -> [Rule] {
+    let frames50ms = Int(rate * windowSeconds)
+    return [
+        Rule(name: "loud", filters: [Biquad(highPass: true, cutoff: 4000, sampleRate: rate)],
+             threshold: -40, windowsNeeded: 6, windowFrames: frames50ms),
+        Rule(name: "quiet", filters: [Biquad(highPass: true, cutoff: 1000, sampleRate: rate),
+                                      Biquad(highPass: false, cutoff: 2000, sampleRate: rate)],
+             threshold: -35, windowsNeeded: 4, windowFrames: frames50ms),
+    ]
+}
+
+// In --replay mode, the rules put each splash here, not on the main queue.
+var replayHits: [(String, Float)]? = nil
+
+if let i = CommandLine.arguments.firstIndex(of: "--replay"), i + 1 < CommandLine.arguments.count {
+    let path = CommandLine.arguments[i + 1]
+    guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+          let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 48000)
+    else {
+        FileHandle.standardError.write(Data("wow-fish: cannot read \(path)\n".utf8))
+        exit(1)
+    }
+    let replayFormat = file.processingFormat   // float, one buffer for each channel
+    var replayRules = makeRules(rate: replayFormat.sampleRate)
+    let channelCount = Int(replayFormat.channelCount)
+    var frame = 0
+    replayHits = []
+    while (try? file.read(into: buffer)) != nil, buffer.frameLength > 0, let channels = buffer.floatChannelData {
+        for k in 0..<Int(buffer.frameLength) {
+            var mono: Float = 0
+            for c in 0..<channelCount { mono += channels[c][k] }
+            mono /= Float(channelCount)
+            for r in replayRules.indices { replayRules[r].feed(mono) }
+            frame += 1
+            if let hits = replayHits, !hits.isEmpty {
+                for (rule, peak) in hits {
+                    print(String(format: "%.2f\t%@\t%.1f", Double(frame) / replayFormat.sampleRate, rule, peak))
+                }
+                replayHits = []
+            }
+        }
+    }
+    exit(0)
+}
+
 // --demo shows each panel one time, without the game and without audio.
 if CommandLine.arguments.contains("--demo") {
     show(title: "Fishing mode on", detail: "hyper+F2 to stop", dot: hudAccent, big: false, seconds: 1.2)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-        show(title: "Fish on!", detail: "Double-tap Right Shift to loot and cast again", dot: hudGreen, big: true, seconds: 2.5)
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 5.5) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { showFishPanel(demo: true) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2 + fishPanelSeconds + 1) {
         show(title: "Fishing mode off", detail: "hyper+F2 to start again", dot: hudGray(0.5, 1),
              big: false, seconds: 1)
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 7) { exit(0) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2 + fishPanelSeconds + 2.5) { exit(0) }
     app.run()
 }
 
@@ -316,8 +423,11 @@ struct Rule {
     let windowFrames: Int
     var sum: Float = 0
     var count = 0
-    var above = 0
-    var burstPeak: Float = -120
+    var recent: [Bool] = []   // the last windowsPerSecond windows: above the threshold or not
+    var above = 0             // the number of true values in recent
+    var soundMax = 0          // the largest value of above since above was 0
+    var soundPeak: Float = -120
+    var fired = false
 
     mutating func feed(_ x: Float) {
         var y = x
@@ -328,35 +438,38 @@ struct Rule {
         let db = sum > 1e-12 ? 10 * log10(sum / Float(count)) : -120
         sum = 0
         count = 0
-        if db > threshold {
-            above += 1
-            burstPeak = max(burstPeak, db)
-            if above == windowsNeeded {
-                let (rule, peak) = (name, burstPeak)
+
+        let hit = db > threshold
+        recent.append(hit)
+        if hit { above += 1 }
+        if recent.count > windowsPerSecond, recent.removeFirst() { above -= 1 }
+        if hit { soundPeak = max(soundPeak, db) }
+        soundMax = max(soundMax, above)
+
+        if hit && above >= windowsNeeded && !fired {
+            fired = true
+            let (rule, peak) = (name, soundPeak)
+            if replayHits != nil {
+                replayHits?.append((rule, peak))
+            } else {
                 DispatchQueue.main.async { heard(rule: rule, peak: peak) }
             }
-        } else if db < threshold - hysteresis, burstPeak > -120 {
-            if above >= 2 && above < windowsNeeded {
-                let (rule, peak, windows) = (name, burstPeak, above)
+        }
+        if above == 0 {
+            if !fired && soundMax >= 2 && replayHits == nil {
+                let (rule, peak, windows) = (name, soundPeak, soundMax)
                 DispatchQueue.main.async {
-                    log(String(format: "%@: short burst, %d windows, peak %.1f dB", rule, windows, peak))
+                    log(String(format: "%@: not enough, %d windows in 1 s, peak %.1f dB", rule, windows, peak))
                 }
             }
-            above = 0
-            burstPeak = -120
+            soundMax = 0
+            soundPeak = -120
+            fired = false
         }
     }
 }
 
-let rate = format.sampleRate
-let frames50ms = Int(rate * windowSeconds)
-var rules = [
-    Rule(name: "loud", filters: [Biquad(highPass: true, cutoff: 4000, sampleRate: rate)],
-         threshold: -40, windowsNeeded: 8, windowFrames: frames50ms),
-    Rule(name: "quiet", filters: [Biquad(highPass: true, cutoff: 1000, sampleRate: rate),
-                                  Biquad(highPass: false, cutoff: 2000, sampleRate: rate)],
-         threshold: -33, windowsNeeded: 6, windowFrames: frames50ms),
-]
+var rules = makeRules(rate: format.sampleRate)
 
 let queue = DispatchQueue(label: "wow-fish.audio")
 var procID: AudioDeviceIOProcID?
@@ -401,7 +514,7 @@ func heard(rule: String, peak: Float) {
     if now.timeIntervalSince(lastSplash) < splashIgnore { return }
     lastSplash = now
     log(String(format: "%@: splash %.1f dB", rule, peak))
-    show(title: "Fish on!", detail: "Double-tap Right Shift to loot and cast again", dot: hudGreen, big: true, seconds: 2.5)
+    showFishPanel(demo: false)
 }
 
 // Read new lines of the wow-key log. A "pushed" line is a cast or a loot.
@@ -417,7 +530,11 @@ keyLogTimer.setEventHandler {
     handle.seek(toFileOffset: keyLogOffset)
     let text = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
     keyLogOffset = end
-    if text.contains("pushed") { lastPush = Date() }
+    if text.contains("pushed") {
+        lastPush = Date()
+        // The catch is looted, so the splash panel is not necessary now.
+        if shownPanel is KeyPanel { hidePanel() }
+    }
 }
 keyLogTimer.resume()
 
