@@ -71,10 +71,11 @@ archive/
 .config/karabiner/src/autoclick-hud.swift
 {{ end }}
 
-# wow-key sends the fishing bind to World of Warcraft, which runs on aqua
-# only. On other machines, F7 finds no binary and does nothing.
+# wow-key and wow-fish are for World of Warcraft, which runs on aqua only.
+# On other machines, the keys find no binary and do nothing.
 {{ if ne (includeTemplate "hostname" $) "aqua" }}
 .config/karabiner/src/wow-key.swift
+.config/karabiner/src/wow-fish.swift
 {{ end }}
 
 # gamekeys is on aqua only. On other machines, run_onchange_after_install-gamekeys.sh

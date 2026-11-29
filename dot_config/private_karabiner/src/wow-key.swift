@@ -84,10 +84,10 @@ func frontmostPid() -> pid_t? {
     NSWorkspace.shared.frontmostApplication?.processIdentifier
 }
 
-// Wait until the app is in front, for 1 second at most. NSWorkspace updates
+// Wait until the app is in front, for tries × 20 ms at most. NSWorkspace updates
 // frontmostApplication from notifications, so the run loop must run.
-func waitForFront(_ pid: pid_t) -> Bool {
-    for _ in 0..<50 {
+func waitForFront(_ pid: pid_t, tries: Int = 50) -> Bool {
+    for _ in 0..<tries {
         if frontmostPid() == pid { return true }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
     }
@@ -105,18 +105,25 @@ func press(_ code: CGKeyCode) {
     }
 }
 
-// Focus a window by its AeroSpace ID. If AeroSpace fails, open the app.
-// AeroSpace does not see a window in macOS full screen. macOS ignores
-// NSRunningApplication.activate() from a background process, but it obeys
-// `open`.
-func focus(window: String?, app: NSRunningApplication?) {
-    if let window, aero(["focus", "--window-id", window]) != nil { return }
-    guard let bundle = app?.bundleIdentifier else { return }
+// Focus a window by its AeroSpace ID, and make sure that its app is in
+// front. AeroSpace does not see a window in macOS full screen, for example
+// the game. Then AeroSpace still thinks that the first window has the focus,
+// and a focus command for that window does nothing. In both cases, open the
+// app. macOS ignores NSRunningApplication.activate() from a background
+// process, but it obeys `open`.
+@discardableResult
+func focus(window: String?, app: NSRunningApplication?) -> Bool {
+    guard let app else { return false }
+    let pid = app.processIdentifier
+    if let window, aero(["focus", "--window-id", window]) != nil,
+       waitForFront(pid, tries: 15) { return true }
+    guard let bundle = app.bundleIdentifier else { return false }
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     process.arguments = ["-b", bundle]
     try? process.run()
     process.waitUntilExit()
+    return waitForFront(pid)
 }
 
 // --- Main ---
@@ -156,8 +163,7 @@ let gameWindow = aero(["list-windows", "--monitor", "all", "--app-bundle-id", ga
 // If the game is already in front, push the key and do not change the focus.
 let wasInFront = previousApp?.processIdentifier == game.processIdentifier
 if !wasInFront {
-    focus(window: gameWindow, app: game)
-    guard waitForFront(game.processIdentifier) else {
+    guard focus(window: gameWindow, app: game) else {
         log("the game did not come to the front")
         focus(window: previousWindow, app: previousApp)
         exit(1)
@@ -171,7 +177,9 @@ log("pushed \(keyName)")
 
 if !wasInFront {
     usleep(50_000)
-    focus(window: previousWindow, app: previousApp)
+    if !focus(window: previousWindow, app: previousApp) {
+        log("could not focus \(previousApp?.bundleIdentifier ?? "the first app") again")
+    }
     // Wait for the pointer move of AeroSpace, then put the pointer back.
     usleep(150_000)
     if let pointer { CGWarpMouseCursorPosition(pointer) }

@@ -12,9 +12,9 @@ fi
 SRC="$HOME/.config/karabiner/src"
 OUT="$HOME/.config/karabiner/scripts"
 
-for name in timer-hud time-hud toggle-top-bar autoclick-hud wow-key awake-hud ytm-hud ytm-mini; do
+for name in timer-hud time-hud toggle-top-bar autoclick-hud wow-key wow-fish awake-hud ytm-hud ytm-mini; do
   # .chezmoiignore keeps some sources off some machines, for example
-  # autoclick-hud and wow-key are on aqua only.
+  # autoclick-hud, wow-key, and wow-fish are on aqua only.
   if [ ! -f "$SRC/$name.swift" ]; then
     echo "build-huds: no source for $name, skipping"
     continue

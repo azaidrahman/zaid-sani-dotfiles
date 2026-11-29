@@ -47,6 +47,7 @@
              :key-search    "~/.config/karabiner/scripts/show-key-search.sh"
              :display-rescue "~/.config/karabiner/scripts/displayctl-rescue.sh"
              :wow-key       "~/.config/karabiner/scripts/wow-key --key f19 >/dev/null 2>&1 &"
+             :wow-fish      "~/.config/karabiner/scripts/wow-fish >/dev/null 2>&1 &"
             }
 
 ;; BEGIN HELP-TEXT (auto-generated from config/help-text.yaml)
@@ -148,6 +149,9 @@
     ;; clicks each second. It stops if the mouse moves past --radius points,
     ;; or after --limit minutes.
     [:!QWERf1 [:autoclick]]
+    ;; hyper+f2 → toggle fishing mode for WoW. While it is on, a panel shows
+    ;; in the middle of the screen when the bobber splashes (src/wow-fish.swift).
+    [:!QWERf2 [:wow-fish]]
     ;; right_shift+click, held → autoclick at the pointer until the button
     ;; goes up. The scroll wheel changes the rate. A short
     ;; right_shift+click stays a usual shift+click.

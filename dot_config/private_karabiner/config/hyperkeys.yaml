@@ -151,6 +151,9 @@ misc:
   f1:
     -: "autoclick" # autoclk | toggle the autoclicker at the pointer
 
+  f2:
+    -: "wow-fish" # fishing | toggle WoW fishing mode: a panel shows when the bobber splashes
+
   "/":
     shift: "key-search" # search | open the key search HUD
 
