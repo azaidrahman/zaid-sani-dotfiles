@@ -153,6 +153,7 @@ hyper	⇪	escape	caps	!Tcaps_lock
 hyper	⇪	⇧escape	rescue	bring the built-in display back
 hyper	⇪	t	top bar	toggle the mouse to the top of the screen
 hyper	⇪	f1	autoclk	toggle the autoclicker at the pointer
+hyper	⇪	f2	fishing	toggle WoW fishing mode: a panel shows when the bobber splashes
 hyper	⇪	⇧/	search	open the key search HUD
 hyper	⇪	/	guide (hold)	hyper help overlay
 hyper	⇪	d	snapcal	Screenshot to Calendar (KM)
@@ -172,6 +173,7 @@ extra		⌥L.	vol+	volume up (SoundSource on aqua)
 extra		⌥L]	next app	cmd+tab
 extra		⌥L[	prev app	cmd+shift+tab
 extra		⌘⌫	close tab	in the browser tab grid (Hyper =), close the tab
+extra		⇧R ⇧R	wow fish	double-tap Right Shift = push F19 in WoW (from another app, then come back)
 extra		layer /	layer help	hold a layer, press / = that layer's overlay
 extra		⇪?	key search	this HUD (also ctrl+shift+/)
 extra		⌥⌘\	arc tab → window	Arc: Move Current Tab to New Window (KM)

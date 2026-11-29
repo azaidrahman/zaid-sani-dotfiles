@@ -46,6 +46,8 @@
              :autoclick-stop "~/.config/karabiner/scripts/autoclick-hud --stop"
              :key-search    "~/.config/karabiner/scripts/show-key-search.sh"
              :display-rescue "~/.config/karabiner/scripts/displayctl-rescue.sh"
+             :wow-key       "~/.config/karabiner/scripts/wow-key --key f19 >/dev/null 2>&1 &"
+             :wow-fish      "~/.config/karabiner/scripts/wow-fish >/dev/null 2>&1 &"
             }
 
 ;; BEGIN HELP-TEXT (auto-generated from config/help-text.yaml)
@@ -70,7 +72,7 @@
        :clear-l3-help {:noti {:id "org.pqrs.notificaion_message_layer3"
                               :text ""}}
        :show-hyper-help {:noti {:id "org.pqrs.notificaion_message_hyper"
-                                :text "h:← ⇧prevTab ⌘sel ⌥word ⌥⌘selWord\nj:↓ ⇧nextApp ⌘sel ⌥⌘sel3 ⌃expose\nk:↑ ⇧prevApp ⌘sel ⌥⌘sel3\nl:→ ⇧nextTab ⌘sel ⌥word ⌥⌘selWord\nu:⌘select to the start of the line\np:⌘select to the end of the line\nx:⌫ ⇧⌦\nf:alfred window peek (screenshots)\nc:alfred clipboard\ns:alfred snippets\nz:alfred zuno search\n-:browser bookmarks\n=:browser tabs\n\\:alfred pinned bookmarks\ne:alfred open windows\nr:alfred rex tabs ⇧alfred bitbucket repos\ni:mouseless overlay\ng:alfredo new task ⌃alfredo all tasks\n2:alfred jira ⇧alfred bitbucket prs\n8:alfred menu bar search\nm:alfred youtube music\n0:ice bar\nq:mouseless freekey (hold)\no:⌃alfred audio out\nd:Screenshot to Calendar (KM)\nspa:lang  ⌘spa:emoji  esc:caps  ⇧esc:rescue  t:top bar  f1:autoclk  ⇧/:search\n⌃(tab) a:start ⌘selStart  e:end ⌘selEnd  b:⌘selWord  f:⌘selWord"}}
+                                :text "h:← ⇧prevTab ⌘sel ⌥word ⌥⌘selWord\nj:↓ ⇧nextApp ⌘sel ⌥⌘sel3 ⌃expose\nk:↑ ⇧prevApp ⌘sel ⌥⌘sel3\nl:→ ⇧nextTab ⌘sel ⌥word ⌥⌘selWord\nu:⌘select to the start of the line\np:⌘select to the end of the line\nx:⌫ ⇧⌦\nf:alfred window peek (screenshots)\nc:alfred clipboard\ns:alfred snippets\nz:alfred zuno search\n-:browser bookmarks\n=:browser tabs\n\\:alfred pinned bookmarks\ne:alfred open windows\nr:alfred rex tabs ⇧alfred bitbucket repos\ni:mouseless overlay\ng:alfredo new task ⌃alfredo all tasks\n2:alfred jira ⇧alfred bitbucket prs\n8:alfred menu bar search\nm:alfred youtube music\n0:ice bar\nq:mouseless freekey (hold)\no:⌃alfred audio out\nd:Screenshot to Calendar (KM)\nspa:lang  ⌘spa:emoji  esc:caps  ⇧esc:rescue  t:top bar  f1:autoclk  f2:fishing  ⇧/:search\n⌃(tab) a:start ⌘selStart  e:end ⌘selEnd  b:⌘selWord  f:⌘selWord"}}
        :clear-hyper-help {:noti {:id "org.pqrs.notificaion_message_hyper"
                                  :text ""}}
 }
@@ -283,6 +285,9 @@
     ;; clicks each second. It stops if the mouse moves past --radius points,
     ;; or after --limit minutes.
     [:!QWERf1 [:autoclick]]
+    ;; hyper+f2 → toggle fishing mode for WoW. While it is on, a panel shows
+    ;; in the middle of the screen when the bobber splashes (src/wow-fish.swift).
+    [:!QWERf2 [:wow-fish]]
     ;; right_shift+click, held → autoclick at the pointer until the button
     ;; goes up. The scroll wheel changes the rate. A short
     ;; right_shift+click stays a usual shift+click.
@@ -361,6 +366,27 @@
   {:des "Alfred browser tabs: Command+Backspace closes the tab"
    :rules
    [[:!Cdelete_or_backspace :!Oreturn_or_enter ["browser_tabs_open" 1]]]}
+
+  ;; F19 is the fishing bind in WoW. No keyboard has F19, and no other app
+  ;; uses it. Outside the game, a double-tap of Right Shift focuses the game,
+  ;; pushes F19 one time, and then focuses the first window again
+  ;; (src/wow-key.swift). If the game does not run, it does nothing. The next
+  ;; block has the same rule for the "WoW" profile.
+  ;; A Right Shift that you hold for a capital letter stays a usual Shift,
+  ;; because the letter cancels the first tap.
+  {:des "WoW: Right Shift double-tap outside the game pushes the fishing bind"
+   :rules
+   [[:right_shift [["rs-tapped" 0] [:wow-key]] ["rs-tapped" 1]]
+    [:right_shift [:right_shift ["rs-tapped" 1]] nil {:delayed {:invoked ["rs-tapped" 0] :canceled ["rs-tapped" 0]}}]]}
+
+  ;; The same double-tap in the game. No keyboard has F19, so this is the only
+  ;; way to push the bind there. wow-key sees that the game is in front, so it
+  ;; pushes F19 and does not change the focus.
+  {:des "WoW: Right Shift double-tap in the game pushes the fishing bind"
+   :rules
+   [:WoW
+    [:right_shift [["rs-tapped" 0] [:wow-key]] ["rs-tapped" 1]]
+    [:right_shift [:right_shift ["rs-tapped" 1]] nil {:delayed {:invoked ["rs-tapped" 0] :canceled ["rs-tapped" 0]}}]]}
 
   ; {:des "Ghostty/UTM: swap Cmd and Ctrl"
   ;  :rules
