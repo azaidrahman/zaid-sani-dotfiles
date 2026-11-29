@@ -71,13 +71,6 @@ archive/
 .config/karabiner/src/autoclick-hud.swift
 {{ end }}
 
-# wow-key and wow-fish are for World of Warcraft, which runs on aqua only.
-# On other machines, the keys find no binary and do nothing.
-{{ if ne (includeTemplate "hostname" $) "aqua" }}
-.config/karabiner/src/wow-key.swift
-.config/karabiner/src/wow-fish.swift
-{{ end }}
-
 # gamekeys is on aqua only. On other machines, run_onchange_after_install-gamekeys.sh
 # removes the agent and the menu app. The "Game" and "WoW" Karabiner profiles
 # stay, but no agent selects them.
