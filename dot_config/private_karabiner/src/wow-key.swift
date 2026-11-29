@@ -84,11 +84,12 @@ func frontmostPid() -> pid_t? {
     NSWorkspace.shared.frontmostApplication?.processIdentifier
 }
 
-// Wait until the app is in front, for 1 second at most.
+// Wait until the app is in front, for 1 second at most. NSWorkspace updates
+// frontmostApplication from notifications, so the run loop must run.
 func waitForFront(_ pid: pid_t) -> Bool {
     for _ in 0..<50 {
         if frontmostPid() == pid { return true }
-        usleep(20_000)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02))
     }
     return frontmostPid() == pid
 }
@@ -104,10 +105,18 @@ func press(_ code: CGKeyCode) {
     }
 }
 
-// Focus a window by its AeroSpace ID. If AeroSpace fails, activate the app.
+// Focus a window by its AeroSpace ID. If AeroSpace fails, open the app.
+// AeroSpace does not see a window in macOS full screen. macOS ignores
+// NSRunningApplication.activate() from a background process, but it obeys
+// `open`.
 func focus(window: String?, app: NSRunningApplication?) {
     if let window, aero(["focus", "--window-id", window]) != nil { return }
-    app?.activate()
+    guard let bundle = app?.bundleIdentifier else { return }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-b", bundle]
+    try? process.run()
+    process.waitUntilExit()
 }
 
 // --- Main ---

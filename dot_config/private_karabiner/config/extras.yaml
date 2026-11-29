@@ -46,7 +46,7 @@ extras:
   - ⌘⌫ | close tab | in the browser tab grid (Hyper =), close the tab
 
   # WoW
-  - ⇧R ⇧R | wow fish | double-tap Right Shift outside WoW = push F19 in the game, then come back
+  - ⇧R ⇧R | wow fish | double-tap Right Shift = push F19 in WoW (from another app, then come back)
 
   # Help
   - layer / | layer help | hold a layer, press / = that layer's overlay
