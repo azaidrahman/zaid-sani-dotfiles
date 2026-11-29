@@ -71,6 +71,12 @@ archive/
 .config/karabiner/src/autoclick-hud.swift
 {{ end }}
 
+# wow-key sends the fishing bind to World of Warcraft, which runs on aqua
+# only. On other machines, F7 finds no binary and does nothing.
+{{ if ne (includeTemplate "hostname" $) "aqua" }}
+.config/karabiner/src/wow-key.swift
+{{ end }}
+
 # gamekeys is on aqua only. On other machines, run_onchange_after_install-gamekeys.sh
 # removes the agent and the menu app. The "Game" and "WoW" Karabiner profiles
 # stay, but no agent selects them.

@@ -45,6 +45,9 @@ extras:
   # Alfred
   - ⌘⌫ | close tab | in the browser tab grid (Hyper =), close the tab
 
+  # WoW
+  - ⇧R ⇧R | wow fish | double-tap Right Shift outside WoW = push F19 in the game, then come back
+
   # Help
   - layer / | layer help | hold a layer, press / = that layer's overlay
   - ⇪? | key search | this HUD (also ctrl+shift+/)
