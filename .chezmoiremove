@@ -97,3 +97,9 @@ tests/test-omp.zsh
 # Rex, and Rex sends the notification. The old module is in
 # archive/claude/telegram-push/.
 .claude/lib/push-telegram.sh
+# wow-key and wow-fish moved to their own project,
+# ~/projects/project-etc/wow-fishing. It builds them into its bin/.
+.config/karabiner/src/wow-key.swift
+.config/karabiner/src/wow-fish.swift
+.config/karabiner/scripts/wow-key
+.config/karabiner/scripts/wow-fish
