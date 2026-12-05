@@ -370,26 +370,21 @@
    [[:!Cdelete_or_backspace :!Oreturn_or_enter ["browser_tabs_open" 1]]]}
 
   ;; F19 is the fishing bind in WoW. No keyboard has F19, and no other app
-  ;; uses it. Outside the game, a double-tap of Right Shift focuses the game,
-  ;; pushes F19 one time, and then focuses the first window again
+  ;; uses it. Outside the game, Command+F7 focuses the game, pushes F19 one
+  ;; time, and then focuses the first window again
   ;; (wow-key in ~/projects/project-etc/wow-fishing). If the game does not run,
-  ;; it does nothing. The next
-  ;; block has the same rule for the "WoW" profile.
-  ;; A Right Shift that you hold for a capital letter stays a usual Shift,
-  ;; because the letter cancels the first tap.
-  {:des "WoW: Right Shift double-tap outside the game pushes the fishing bind"
+  ;; it does nothing. The next block has the same rule for the "WoW" profile.
+  {:des "WoW: Command+F7 outside the game pushes the fishing bind"
    :rules
-   [[:right_shift [["rs-tapped" 0] [:wow-key]] ["rs-tapped" 1]]
-    [:right_shift [:right_shift ["rs-tapped" 1]] nil {:delayed {:invoked ["rs-tapped" 0] :canceled ["rs-tapped" 0]}}]]}
+   [[:!Cf7 [:wow-key]]]}
 
-  ;; The same double-tap in the game. No keyboard has F19, so this is the only
-  ;; way to push the bind there. wow-key sees that the game is in front, so it
-  ;; pushes F19 and does not change the focus.
-  {:des "WoW: Right Shift double-tap in the game pushes the fishing bind"
+  ;; The same key in the game. No keyboard has F19, so this is the only way to
+  ;; push the bind there. wow-key sees that the game is in front, so it pushes
+  ;; F19 and does not change the focus.
+  {:des "WoW: Command+F7 in the game pushes the fishing bind"
    :rules
    [:WoW
-    [:right_shift [["rs-tapped" 0] [:wow-key]] ["rs-tapped" 1]]
-    [:right_shift [:right_shift ["rs-tapped" 1]] nil {:delayed {:invoked ["rs-tapped" 0] :canceled ["rs-tapped" 0]}}]]}
+    [:!Cf7 [:wow-key]]]}
 
   ; {:des "Ghostty/UTM: swap Cmd and Ctrl"
   ;  :rules
