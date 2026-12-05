@@ -71,6 +71,11 @@ vim.keymap.set("i", "<Esc>", "<nop>", { desc = "Disabled — use <C-c>" })
 vim.keymap.set("v", "<Esc>", "<nop>", { desc = "Disabled — use <C-c>" })
 vim.keymap.set("s", "<Esc>", "<nop>", { desc = "Disabled — use <C-c>" })
 
+-- Option+Backspace deletes the word before the cursor, as in other macOS apps.
+-- If <M-BS> has no mapping, Nvim reads it as <Esc><BS>. The <Esc> mapping
+-- above is <nop>, so only one character is deleted.
+vim.keymap.set({ "i", "c" }, "<M-BS>", "<C-w>", { desc = "Delete word before cursor" })
+
 -- Unmaps Q in normal mode
 vim.keymap.set("n", "Q", "<nop>", { desc = "Disabled" })
 
