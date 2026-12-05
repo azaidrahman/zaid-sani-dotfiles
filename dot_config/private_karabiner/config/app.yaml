@@ -18,7 +18,7 @@ app:
   - p | gchat | sh:$HOME/.local/bin/browser tab gchat
   - s | slack | Slack
   - f | cal | Calendar
-  - F | alfred | Alfred Preferences
+  - F | alfred | /Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app
   - g | iPhone | iPhone Mirroring
   - G | safari | Safari
   - 3 | web(study) | sh:$HOME/.local/bin/browser space Study

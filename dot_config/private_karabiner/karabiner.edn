@@ -134,7 +134,7 @@
     [:!Sq "$HOME/.local/bin/browser space-window YouTube":app-launch]
     [:!Sw [:open "Messages"]              :app-launch]
     [:!Si [:open "Inoreader"]             :app-launch]
-    [:!Sf [:open "Alfred Preferences"]    :app-launch]
+    [:!Sf [:open "/Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app"]:app-launch]
     [:!Sg [:open "Safari"]                :app-launch]
     [:!Sl "$HOME/.local/bin/browser tab gmail-work":app-launch]
     [:!S1 "$HOME/.local/bin/browser space-window Work":app-launch]

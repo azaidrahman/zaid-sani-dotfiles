@@ -10,7 +10,7 @@ app	⌥R	j	jira	Jira
 app	⌥R	p	gchat	sh:$HOME/.local/bin/browser tab gchat
 app	⌥R	s	slack	Slack
 app	⌥R	f	cal	Calendar
-app	⌥R	⇧f	alfred	Alfred Preferences
+app	⌥R	⇧f	alfred	/Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app
 app	⌥R	g	iPhone	iPhone Mirroring
 app	⌥R	⇧g	safari	Safari
 app	⌥R	3	web(study)	sh:$HOME/.local/bin/browser space Study
