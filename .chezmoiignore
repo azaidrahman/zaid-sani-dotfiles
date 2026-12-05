@@ -35,6 +35,7 @@ AGENTS.md
 
 # Test directories
 .tmux/scripts/tests
+.local/bin/tests
 tests/
 # The deployed build of bb-prs needs no Go tests or test data.
 .config/bb-prs/src/**/*_test.go
