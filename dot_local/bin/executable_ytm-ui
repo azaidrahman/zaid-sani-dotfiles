@@ -1,0 +1,143 @@
+#!/bin/bash
+# ytm-ui: the script of the "Now Playing" Alfred UI of YouTube Music.
+#
+# The Alfred UI is in ~/.local/share/ytm/ytm.alfredui (chezmoi). Its pulse runs
+# "ytm-ui pulse" each second. Its buttons and keys run "ytm-ui do <command>".
+# Each call prints one JSON action. Alfred UI applies the "update" object to
+# the components with these ids:
+#
+#   art      imageview  the album art (a cached file)
+#   title    label      the title of the track
+#   artist   label      the artist
+#   album    label      the album
+#   bar      progress   the position in the track
+#   pos      label      the time played
+#   rem      label      the time that remains
+#   play     button     play.fill or pause.fill
+#   like     button     heart or heart.fill
+#   dislike  button     hand.thumbsdown or hand.thumbsdown.fill
+#   repeat   button     dim when the repeat is off
+#   vol      progress   the volume
+#   volnum   label      the volume as a number
+#   mini     button     "Show the mini player" or "Hide the mini player"
+#
+# Usage:
+#   ytm-ui pulse              Print the update for the current state.
+#   ytm-ui do <ytm command>   Run the ytm command, then print the update.
+#   ytm-ui state              Print "close" if the panel is open, else "open".
+#
+# Hyper+m runs "ytm-ui state" first, so the hotkey opens or hides the panel.
+# The pulse touches a mark file each second while the panel is open. Alfred
+# stops the pulse when it hides the panel, so the mark becomes old.
+#
+# Tests set YTM_BIN, YTM_UI_CACHE, YTM_APP_PATTERN and YTM_MINI_DOMAIN.
+set -uo pipefail
+
+# Alfred runs scripts with a minimal PATH.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+ytm="${YTM_BIN:-$HOME/.local/bin/ytm}"
+# ytm-alfred uses the same folder, so the two share the album art.
+cache="${YTM_UI_CACHE:-$HOME/Library/Caches/com.zaid.ytm}"
+# The same pattern as in ytm. Tests set YTM_APP_PATTERN to find a fake app.
+app_pattern="${YTM_APP_PATTERN:-YouTube Music for Desktop.app/Contents/MacOS/}"
+# ytm-mini keeps the hide state in its defaults. "1" means hidden.
+mini_domain="${YTM_MINI_DOMAIN:-com.zaid.ytm-mini}"
+mark="$cache/panel-open"
+
+# update_message TITLE SUBTITLE
+# Clear the track and show why there is no state.
+update_message() {
+  jq -cn --arg t "$1" --arg s "$2" '{update: {ids: {
+    art: {image: {type: "symbol", src: "music.note"}},
+    title: {text: $t}, artist: {text: $s}, album: {text: ""},
+    bar: {progress: 0}, pos: {text: ""}, rem: {text: ""},
+    play: {image: {type: "symbol", src: "play.fill"}}}}}'
+}
+
+# album_art ID
+# Print the path of the album art of the current track. Get the file one
+# time for each track, and keep only the file of the current track.
+album_art() {
+  local id="$1" thumb
+  [[ $id =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  mkdir -p "$cache"
+  thumb="$cache/$id.jpg"
+  if [[ ! -s $thumb ]]; then
+    rm -f "$cache"/*.jpg
+    if ! "$ytm" thumb "$thumb.tmp" 2>/dev/null; then
+      rm -f "$thumb.tmp"
+      return 1
+    fi
+    mv "$thumb.tmp" "$thumb"
+  fi
+  printf '%s' "$thumb"
+}
+
+pulse() {
+  local data id thumb mini
+  mkdir -p "$cache" && touch "$mark"
+  if ! data="$("$ytm" json 2>&1)"; then
+    if ! pgrep -qf "$app_pattern"; then
+      update_message "YouTube Music is not running" "Press P to open it"
+    elif [[ $data == *"error: 401"* ]]; then
+      update_message "The API refused the token" 'Run "ytm pair"'
+    else
+      update_message "The Local API does not answer" 'Run "ytm restart"'
+    fi
+    return 0
+  fi
+
+  id="$(jq -r '.state.id // empty' <<<"$data")"
+  thumb="$(album_art "$id")" || thumb=""
+  mini="$(defaults read "$mini_domain" hidden 2>/dev/null || echo 0)"
+
+  jq -c --arg thumb "$thumb" --arg mini "$mini" '
+    .state as $s | .track as $t |
+    def mmss: (. // 0 | floor) as $x
+      | "\($x / 60 | floor):\($x % 60 | tostring | if length < 2 then "0" + . else . end)";
+    def symbol($name): {type: "symbol", src: $name};
+    ($s.duration // 0) as $dur | ($s.progress // 0) as $pos |
+    {update: {ids: {
+      art: {image: (if $thumb != "" then {type: "file", src: $thumb} else symbol("music.note") end)},
+      title: {text: ($t.video.title // "Nothing is loaded")},
+      artist: {text: ($t.video.author // "")},
+      album: {text: ($t.music.album // "")},
+      bar: {progress: (if $dur > 0 then [$pos / $dur, 1] | min else 0 end)},
+      pos: {text: ($pos | mmss)},
+      rem: {text: ("-" + ([$dur - $pos, 0] | max | mmss))},
+      play: {image: symbol(if $s.playing then "pause.fill" else "play.fill" end)},
+      like: {image: symbol(if $s.liked then "heart.fill" else "heart" end),
+             contenttintcolour: (if $s.liked then "systemRedColor" else "secondaryLabelColor" end)},
+      dislike: {image: symbol(if $s.disliked then "hand.thumbsdown.fill" else "hand.thumbsdown" end)},
+      repeat: {opacity: (if $s.loop then 1 else 0.45 end)},
+      vol: {progress: ((.volume // 0) / 100)},
+      volnum: {text: (.volume // 0 | tostring)},
+      mini: {text: (if $mini == "1" then "Show the mini player" else "Hide the mini player" end)}
+    }}}' <<<"$data"
+}
+
+case "${1:-}" in
+  pulse) pulse ;;
+  state)
+    # The pulse runs each second, so a mark of 3 seconds or less means open.
+    if [[ -f $mark ]] && (($(date +%s) - $(stat -f %m "$mark") <= 3)); then
+      echo close
+    else
+      echo open
+    fi
+    ;;
+  do)
+    shift
+    if [[ ${1:-} == toggle ]] && ! pgrep -qf "$app_pattern"; then
+      set -- tray
+    fi
+    # The panel shows the volume and the position, so the HUD is not necessary.
+    YTM_HUD=0 "$ytm" "$@" >/dev/null 2>&1
+    pulse
+    ;;
+  *)
+    sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Alfred UI runs scripts from the .alfredui package. The logic is in
+# ~/.local/bin/ytm-ui, the same as the other ytm scripts.
+exec "$HOME/.local/bin/ytm-ui" "$@"

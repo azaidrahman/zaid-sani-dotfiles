@@ -1,0 +1,191 @@
+{
+  "bundleid": "com.zaid.ytm.ui",
+  "log": { "level": "warning", "internal": true, "path": "ytm.log", "timestamp": true },
+  "pulse": { "src": "scripts/ytm-ui", "args": "pulse", "interval": 1, "intervalmode": "delay", "now": true },
+  "templates": {
+    "ctl": {
+      "type": "button",
+      "text": "",
+      "effect": "glass",
+      "bordershape": "circle",
+      "image": { "type": "symbol", "src": "{param:symbol}", "size": { "width": 17 } },
+      "constraints": { "size": { "width": 40, "height": 40 } },
+      "events": { "triggers": "actioned", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "{param:cmd}"] } }
+    },
+    "tool": {
+      "type": "button",
+      "text": "{param:text}",
+      "bordered": false,
+      "contenttintcolour": "secondaryLabelColor",
+      "font": { "size": 12 },
+      "events": { "triggers": "actioned", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "{param:cmd}"] } }
+    },
+    "small": {
+      "type": "button",
+      "text": "",
+      "bordered": false,
+      "contenttintcolour": "secondaryLabelColor",
+      "image": { "type": "symbol", "src": "{param:symbol}", "size": { "width": 15 } },
+      "constraints": { "size": { "width": 28, "height": 28 } },
+      "events": { "triggers": "actioned", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "{param:cmd}"] } }
+    },
+    "key": {
+      "shortcut": "{param:key}",
+      "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "{param:cmd}"] }
+    }
+  },
+  "window": {
+    "padding": 24,
+    "root": {
+      "type": "view",
+      "layout": "inline",
+      "direction": "vertical",
+      "spacing": 18,
+      "shortcuts": [
+        { "shortcut": "p", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "toggle"] } },
+        { "shortcut": "↩", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "toggle"] } },
+        { "shortcut": "[", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "prev"] } },
+        { "shortcut": "]", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "next"] } },
+        { "shortcut": "⇧[", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "back"] } },
+        { "shortcut": "⇧]", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "fwd"] } },
+        { "shortcut": "-", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "vol-down"] } },
+        { "shortcut": "=", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "vol-up"] } },
+        { "shortcut": "l", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "like"] } },
+        { "shortcut": "m", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "mini"] } },
+        { "shortcut": "⌘f", "action": { "type": "json", "src": { "finish": { "args": "search" } } } }
+      ],
+      "components": [
+        {
+          "type": "view",
+          "layout": "inline",
+          "direction": "horizontal",
+          "spacing": 26,
+          "components": [
+            {
+              "id": "art",
+              "type": "imageview",
+              "resize": "fill",
+              "cornerradius": 16,
+              "image": { "type": "symbol", "src": "music.note" },
+              "contenttintcolour": "tertiaryLabelColor",
+              "constraints": { "size": { "width": 216, "height": 216 }, "position": "top" }
+            },
+            {
+              "type": "view",
+              "layout": "inline",
+              "direction": "vertical",
+              "spacing": 14,
+              "constraints": { "stretch": "horizontal" },
+              "components": [
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 4,
+                  "components": [
+                    { "type": "label", "text": "NOW PLAYING", "colour": "tertiaryLabelColor", "font": { "size": 11, "weight": "semibold" } },
+                    {
+                      "type": "view",
+                      "layout": "border",
+                      "components": [
+                        { "id": "title", "type": "label", "text": "", "linebreak": "truncatetail", "font": { "size": 26, "weight": "bold" }, "constraints": { "region": "centre" } },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "horizontal",
+                          "constraints": { "region": "right" },
+                          "components": [
+                            { "id": "like", "type": "template", "src": "small", "params": { "symbol": "heart", "cmd": "like" } },
+                            { "id": "dislike", "type": "template", "src": "small", "params": { "symbol": "hand.thumbsdown", "cmd": "dislike" } }
+                          ]
+                        }
+                      ]
+                    },
+                    { "id": "artist", "type": "label", "text": "", "colour": "secondaryLabelColor", "linebreak": "truncatetail", "font": { "size": 15 } },
+                    { "id": "album", "type": "label", "text": "", "colour": "tertiaryLabelColor", "linebreak": "truncatetail", "font": { "size": 13 } }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 6,
+                  "components": [
+                    { "id": "bar", "type": "progress", "style": "linear", "thickness": 6, "colour": "labelColor", "progress": 0, "constraints": { "stretch": "horizontal" } },
+                    {
+                      "type": "view",
+                      "layout": "border",
+                      "components": [
+                        { "id": "pos", "type": "label", "text": "", "colour": "tertiaryLabelColor", "font": { "size": 11, "monospaced": "digits" }, "constraints": { "region": "left", "size": { "width": 60 } } },
+                        { "id": "rem", "type": "label", "text": "", "colour": "tertiaryLabelColor", "textalign": "right", "font": { "size": 11, "monospaced": "digits" }, "constraints": { "region": "right", "size": { "width": 60 } } }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "horizontal",
+                  "spacing": 12,
+                  "constraints": { "position": "centre" },
+                  "components": [
+                    { "type": "template", "src": "ctl", "params": { "symbol": "shuffle", "cmd": "shuffle" } },
+                    { "type": "template", "src": "ctl", "params": { "symbol": "backward.fill", "cmd": "prev" }, "constraints": { "size": { "width": 50, "height": 50 } } },
+                    { "id": "play", "type": "template", "src": "ctl", "params": { "symbol": "play.fill", "cmd": "toggle" }, "constraints": { "size": { "width": 64, "height": 64 } } },
+                    { "type": "template", "src": "ctl", "params": { "symbol": "forward.fill", "cmd": "next" }, "constraints": { "size": { "width": 50, "height": 50 } } },
+                    { "id": "repeat", "type": "template", "src": "ctl", "params": { "symbol": "repeat", "cmd": "repeat" } }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "horizontal",
+                  "spacing": 6,
+                  "constraints": { "position": "centre" },
+                  "components": [
+                    { "type": "template", "src": "small", "params": { "symbol": "speaker.fill", "cmd": "vol-down" } },
+                    { "id": "vol", "type": "progress", "style": "linear", "thickness": 4, "colour": "secondaryLabelColor", "progress": 0, "constraints": { "size": { "width": 200, "height": 6 }, "position": "centre" } },
+                    { "type": "template", "src": "small", "params": { "symbol": "speaker.wave.3.fill", "cmd": "vol-up" } },
+                    { "id": "volnum", "type": "label", "text": "", "colour": "tertiaryLabelColor", "font": { "size": 11, "monospaced": "digits" }, "constraints": { "size": { "width": 26 }, "position": "centre" } }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "horizontal",
+                  "spacing": 14,
+                  "constraints": { "position": "centre" },
+                  "components": [
+                    { "id": "mini", "type": "template", "src": "tool", "params": { "text": "Show the mini player", "cmd": "mini" } },
+                    { "type": "template", "src": "tool", "params": { "text": "Open the player", "cmd": "tray" } },
+                    {
+                      "type": "button",
+                      "text": "Restart the app",
+                      "bordered": false,
+                      "contenttintcolour": "secondaryLabelColor",
+                      "font": { "size": 12 },
+                      "tooltip": "Stop YouTube Music and open it again. Use this if the controls do not work.",
+                      "events": {
+                        "triggers": "actioned",
+                        "confirm": { "message": "Restart YouTube Music?", "informativetext": "The app stops and opens again. The music stops.", "confirmbuttontext": "Restart" },
+                        "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "restart"] }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "label",
+          "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume   L like   M mini player   ⌘F search   esc back",
+          "colour": "secondaryLabelColor",
+          "textalign": "centre",
+          "font": { "size": 12 },
+          "constraints": { "stretch": "horizontal" }
+        }
+      ]
+    }
+  }
+}

@@ -124,7 +124,8 @@ jq -c --arg q "$query" --arg thumb "$thumb" --arg mini "$mini_hidden" '
         "restart"; "restart"; "reboot relaunch reload fix")
   ] as $controls |
 
-  # Hyper+m opens this list with no keyword. Thus "yts <words>" can come here.
+  # If a trigger opens this list with no keyword, "yts <words>" can come here.
+  # Hyper+m now opens the Now Playing panel (ytm-ui), not this list.
   ($q | gsub("^ +| +$"; "") | capture("^[Yy][Tt][Ss](?: +(?<w>.*))?$") // null) as $yts |
 
   # A query with a number makes one row with that value.
