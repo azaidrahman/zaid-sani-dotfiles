@@ -32,13 +32,39 @@
 // workspace gets the accordion layout, so the windows overlap and do not split
 // the screen. The windows stay there after the game quits. See
 // `clearMonitorPrefixes`.
+//
+// The `menu` app also shows corner dots. A dot is a small circle in a corner
+// of a screen. The dots do not take clicks, and they show on every Space. The
+// game dot shows while a game profile is selected. The mic dot shows the mute
+// state of Discord while the user is in a voice channel. It also shows when the
+// user talks while Discord is muted. The dots go on a screen that the game does
+// not use. See `dots.swift`.
+//
+// To see the talk while muted, the menu measures the level of the microphone.
+// It listens only while the user is in voice and muted, and the corner dots
+// are on. See `miclevel.swift`.
+//
+// The `discord-setup` command connects the menu to Discord one time. It reads
+// the client ID and the secret of the Discord app "gamekeys" from 1Password,
+// and Discord asks the user for approval. See `discord.swift`.
+//
+// The `selftest` command runs the checks of `selftest.swift`.
 
 import AppKit
+import AVFoundation
 import Darwin
 import Foundation
 import ServiceManagement
 
-private let cli = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+// Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path
+// that exists. The old path is for an older Karabiner-Elements.
+private let cliPaths = [
+    "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
+    "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli",
+]
+private var cli: String {
+    cliPaths.first { FileManager.default.isExecutableFile(atPath: $0) } ?? cliPaths[0]
+}
 private let gameProfile = "Game"
 private let mainProfile = "Zaid"
 // Some games get their own profile, with rules for that game. The key is a
@@ -47,43 +73,60 @@ private let gameProfilesByBundle: [(prefix: String, profile: String)] = [
     ("com.blizzard.worldofwarcraft", "WoW"),
 ]
 // Each profile that the agent selects for a game.
-private let gameProfiles: Set<String> = Set([gameProfile] + gameProfilesByBundle.map(\.profile))
+let gameProfiles: Set<String> = Set([gameProfile] + gameProfilesByBundle.map(\.profile))
 // The agent never replaces these profiles with the "Game" profile.
 private let foreignProfiles: Set<String> = ["Guest"]
 
 private let agentLabel = "com.zaid.gamekeys"
 private let agentPlist = NSHomeDirectory() + "/Library/LaunchAgents/\(agentLabel).plist"
 private let agentTarget = "gui/\(getuid())/\(agentLabel)"
-private let logPath = NSHomeDirectory() + "/Library/Logs/gamekeys.log"
+let logPath = NSHomeDirectory() + "/Library/Logs/gamekeys.log"
 // The agent posts this notification after it selects a profile. The menu then
-// updates its icon at once.
-private let changedNotification = Notification.Name("com.zaid.gamekeys.changed")
+// updates its icon at once. `discord-setup` posts it too, so the menu connects
+// to Discord again.
+let changedNotification = Notification.Name("com.zaid.gamekeys.changed")
 
-private var logName = "gamekeys"
+var logName = "gamekeys"
 
-private func log(_ message: String) {
+func log(_ message: String) {
     let stamp = ISO8601DateFormatter().string(from: Date())
     FileHandle.standardError.write("\(stamp) [\(logName)] \(message)\n".data(using: .utf8)!)
 }
 
-private func run(_ path: String, _ arguments: [String]) -> (status: Int32, output: String) {
+// Run a command and wait for it. By default, `output` holds stdout and stderr
+// together. If `stderrInOutput` is false, `output` holds only stdout, and
+// `error` holds stderr. Use this when stdout is a value, for example a secret.
+func run(_ path: String, _ arguments: [String], stderrInOutput: Bool = true)
+    -> (status: Int32, output: String, error: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments
     let pipe = Pipe()
+    let errorPipe = stderrInOutput ? pipe : Pipe()
     process.standardOutput = pipe
-    process.standardError = pipe
-    do { try process.run() } catch { return (-1, "\(error)") }
+    process.standardError = errorPipe
+    do { try process.run() } catch { return (-1, "\(error)", "\(error)") }
+    // Read stderr on another thread. A full stderr pipe then cannot stop the
+    // command while this thread reads stdout.
+    var errorData = Data()
+    let errorRead = DispatchGroup()
+    if !stderrInOutput {
+        DispatchQueue.global().async(group: errorRead) {
+            errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        }
+    }
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    errorRead.wait()
     process.waitUntilExit()
-    let output = String(decoding: data, as: UTF8.self)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    return (process.terminationStatus, output)
+    let text = { (data: Data) in
+        String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return (process.terminationStatus, text(data), text(errorData))
 }
 
 // MARK: - Karabiner
 
-private func currentProfile() -> String? {
+func currentProfile() -> String? {
     let result = run(cli, ["--show-current-profile-name"])
     return result.status == 0 ? result.output : nil
 }
@@ -142,7 +185,7 @@ private func aero(_ arguments: [String]) -> (status: Int32, output: String) {
     if result.status != 0 {
         log("aerospace \(arguments.joined(separator: " ")) failed: \(result.output)")
     }
-    return result
+    return (result.status, result.output)
 }
 
 private func aeroWindows() -> [AeroWindow] {
@@ -398,6 +441,15 @@ private final class MenuController: NSObject, NSMenuDelegate {
     // action runs. The menu blocks the other agent actions until it is done.
     private var busy: String? = nil
     private var timer: Timer?
+    private var overlay = DotsOverlay()
+    private let discord = DiscordClient()
+    // The voice state from Discord. Nil while Discord has no connection.
+    private var voice: DiscordVoice?
+    private var discordLine = "starting"
+    private let mic = MicMonitor()
+    // True while the user talks and Discord is muted. False while the mic
+    // does not listen.
+    private var talking = false
 
     override init() {
         super.init()
@@ -405,13 +457,32 @@ private final class MenuController: NSObject, NSMenuDelegate {
         menu.autoenablesItems = false
         item.menu = menu
         refresh()
+        discord.onChange = { [weak self] voice, line in self?.discordChanged(voice, line) }
+        mic.onTalking = { [weak self] on in
+            self?.talking = on
+            self?.updateDots()
+        }
+        discord.start()
         DistributedNotificationCenter.default().addObserver(
             forName: changedNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.refresh() }
+        ) { [weak self] _ in
+            self?.refresh()
+            self?.discord.credentialsMayHaveChanged()
+        }
         // A crash, `,guest-mode`, or a launchctl command in a shell raises no
         // notification here. Look again at a fixed interval.
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             self?.refresh()
+        }
+        // A screen that comes or goes moves the dots to a screen that exists.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.updateDots() }
+        // A game that starts or stops shows or hides the game ring at once.
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.updateDots()
+            }
         }
     }
 
@@ -424,6 +495,69 @@ private final class MenuController: NSObject, NSMenuDelegate {
         if agent != oldAgent { log("agent: \(agentLine)") }
         if profile != oldProfile { log("keybinds: \(keybindsLine)") }
         updateIcon()
+        updateDots()
+    }
+
+    // A change of the mute state makes the mic dot pulse one time. A join or a
+    // leave of voice does not, because the dot shows or hides then.
+    private func discordChanged(_ new: DiscordVoice?, _ line: String) {
+        let old = voice
+        voice = new
+        discordLine = line
+        if let old, let new, old.channelID != nil, new.channelID != nil, old.muted != new.muted {
+            overlay.pulseMic()
+        }
+        updateListening()
+        updateDots()
+        updateIcon()
+    }
+
+    // Listen to the mic only while the user is in voice and muted, and the
+    // corner dots are on. Never listen without access to the mic. A change of
+    // the input device of Discord restarts the mic on the new device.
+    func updateListening() {
+        if shouldListen(voice: voice, dotsOn: cornerDotsOn),
+           AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+            mic.start(device: discord.inputDevice)
+        } else {
+            mic.stop()
+            talking = false
+        }
+    }
+
+    // The user can turn the corner dots off in the menu. They are on by default.
+    private var cornerDotsOn: Bool {
+        UserDefaults.standard.object(forKey: "cornerDots") as? Bool ?? true
+    }
+
+    // The game dot is filled in each game profile, and a ring while a game
+    // runs behind other apps. While a game runs, the dots go on a screen that
+    // its window does not use.
+    private func updateDots() {
+        guard cornerDotsOn else {
+            overlay.hide()
+            return
+        }
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        let running = runningGame()
+        let owner = keybindsOff ? NSWorkspace.shared.frontmostApplication : running
+        let game = owner.flatMap { gameWindowBounds(pid: $0.processIdentifier) }
+        let bounds = screens.map { screen -> CGRect in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            return CGDisplayBounds(number?.uint32Value ?? 0)
+        }
+        // The overlay hides itself when no dot shows.
+        let dot = gameDot(keybindsOff: keybindsOff, gameRunning: running != nil)
+        let state = dotsState(game: dot, voice: voice, talking: talking)
+        overlay.show(state, on: screens[dotsScreen(screens: bounds, main: 0, game: game)])
+    }
+
+    // A game that runs, or nil. The game in front comes first.
+    private func runningGame() -> NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        if isGame(front) { return front }
+        return NSWorkspace.shared.runningApplications.first { $0.activationPolicy == .regular && isGame($0) }
     }
 
     // True in each game profile. The "WoW" profile has a few rules for the
@@ -462,7 +596,7 @@ private final class MenuController: NSObject, NSMenuDelegate {
             .font: NSFont.systemFont(ofSize: 9),
             .baselineOffset: 1,
         ])
-        button.toolTip = "Keybinds: \(keybindsLine)\nAgent: \(agentLine)"
+        button.toolTip = "Keybinds: \(keybindsLine)\nAgent: \(agentLine)\nDiscord: \(discordLine)"
     }
 
     private var keybindsLine: String {
@@ -492,6 +626,7 @@ private final class MenuController: NSObject, NSMenuDelegate {
 
         menu.addItem(info("Keybinds: \(keybindsLine)"))
         menu.addItem(info("Agent: \(agentLine)"))
+        menu.addItem(info("Discord: \(discordLine)"))
         menu.addItem(.separator())
 
         let restart = action("Restart Agent", #selector(restartAgent))
@@ -505,6 +640,15 @@ private final class MenuController: NSObject, NSMenuDelegate {
             startStop.toolTip = "The keybinds come back on. The agent stays stopped until you start it or log in again."
         }
         menu.addItem(startStop)
+        menu.addItem(.separator())
+
+        let dots = action("Corner Dots", #selector(toggleCornerDots))
+        dots.state = cornerDotsOn ? .on : .off
+        dots.toolTip = "Show the game profile and the Discord mic as dots in the top-right corner, also over a full-screen game."
+        menu.addItem(dots)
+        let connect = action("Connect Discord…", #selector(connectDiscord))
+        connect.toolTip = "Ask Discord again for access to the voice state. Discord shows a prompt."
+        menu.addItem(connect)
         menu.addItem(.separator())
 
         let login = action("Open at Login", #selector(toggleLoginItem))
@@ -546,6 +690,19 @@ private final class MenuController: NSObject, NSMenuDelegate {
             log("could not change the login item: \(error.localizedDescription)")
             SMAppService.openSystemSettingsLoginItems()
         }
+    }
+
+    @objc private func toggleCornerDots() {
+        let on = !cornerDotsOn
+        UserDefaults.standard.set(on, forKey: "cornerDots")
+        log("corner dots \(on ? "on" : "off")")
+        updateListening()
+        updateDots()
+    }
+
+    @objc private func connectDiscord() {
+        log("connect Discord from the menu")
+        discord.reauthorize()
     }
 
     @objc private func openLoginItems() {
@@ -593,6 +750,7 @@ private final class MenuController: NSObject, NSMenuDelegate {
         macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
         keybinds: \(keybindsLine)
         agent: \(agentLine)
+        discord: \(discordLine)
         front app: \(front?.bundleIdentifier ?? "?") (game: \(isGame(front)))
         log (\(logPath), last 200 lines):
         \(lines)
@@ -645,6 +803,24 @@ private func runMenu() -> Never {
     // An accessory app has a menu bar item, but no Dock icon.
     app.setActivationPolicy(.accessory)
     menuController = MenuController()
+    // The mic dot needs access to the mic. Ask one time. After a "no", only
+    // System Settings can give access, so do not ask again.
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .notDetermined:
+        AVCaptureDevice.requestAccess(for: .audio) { granted in
+            DispatchQueue.main.async {
+                if granted {
+                    menuController?.updateListening()
+                } else {
+                    log("mic: no access, so the mic dot does not show talk while muted")
+                }
+            }
+        }
+    case .authorized:
+        break
+    default:
+        log("mic: no access, so the mic dot does not show talk while muted")
+    }
     app.run()
     exit(0)
 }
@@ -666,7 +842,11 @@ case "clear-monitor":
         log("\(prefix): no window")
         exit(1)
     }
+case "discord-setup":
+    exit(discordSetup())
+case "selftest":
+    exit(selftest() ? 0 : 1)
 default:
-    FileHandle.standardError.write("usage: gamekeys [watch|menu|clear-monitor [--dry-run] [bundle-prefix]]\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: gamekeys [watch|menu|discord-setup|selftest|clear-monitor [--dry-run] [bundle-prefix]]\n".data(using: .utf8)!)
     exit(2)
 }

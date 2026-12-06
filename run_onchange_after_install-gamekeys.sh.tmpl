@@ -1,9 +1,13 @@
 #!/bin/bash
 # plist hash: {{ include "dot_config/gamekeys/com.zaid.gamekeys.plist.tmpl" | sha256sum }}
-# source hash: {{ include "dot_config/gamekeys/src/gamekeys.swift" | sha256sum }}
+# source hash: {{ include "dot_config/gamekeys/src/main.swift" | sha256sum }}
+# source hash: {{ include "dot_config/gamekeys/src/dots.swift" | sha256sum }}
+# source hash: {{ include "dot_config/gamekeys/src/discord.swift" | sha256sum }}
+# source hash: {{ include "dot_config/gamekeys/src/miclevel.swift" | sha256sum }}
+# source hash: {{ include "dot_config/gamekeys/src/selftest.swift" | sha256sum }}
 #
 # gamekeys turns off the Karabiner keybinds while a game is in front. See the
-# comment at the start of gamekeys.swift.
+# comment at the start of main.swift.
 #
 # The source hash is here on purpose. A new binary needs a restart of the agent
 # and of the menu, or the old ones keep running.
@@ -36,7 +40,17 @@ fi
 
 mkdir -p "$DIR/bin"
 echo "install-gamekeys: compiling gamekeys"
-swiftc -O "$DIR/src/gamekeys.swift" -o "$DIR/bin/gamekeys.new"
+# This list names each file on purpose. A stray file in the source directory
+# must not break the build. Keep the list and the "source hash" lines in step.
+swiftc -swift-version 5 -O "$DIR/src/main.swift" "$DIR/src/dots.swift" "$DIR/src/discord.swift" \
+  "$DIR/src/miclevel.swift" "$DIR/src/selftest.swift" -o "$DIR/bin/gamekeys.new"
+# If the self test fails, keep the old binary. The apply does not fail for
+# this, the same as when swiftc is not found.
+if ! "$DIR/bin/gamekeys.new" selftest >/dev/null; then
+  echo "install-gamekeys: the selftest failed, the old binary stays" >&2
+  echo "install-gamekeys: to see the checks, run $DIR/bin/gamekeys.new selftest" >&2
+  exit 0
+fi
 mv "$DIR/bin/gamekeys.new" "$DIR/bin/gamekeys"
 
 # The menu bar item is an app, so System Settings can list it as a login item.
@@ -74,6 +88,7 @@ cat >"$APP.new/Contents/Info.plist" <<'INFO'
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>gamekeys checks if you talk while Discord is muted.</string>
 </dict>
 </plist>
 INFO

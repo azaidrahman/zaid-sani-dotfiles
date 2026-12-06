@@ -103,3 +103,6 @@ tests/test-omp.zsh
 .config/karabiner/src/wow-fish.swift
 .config/karabiner/scripts/wow-key
 .config/karabiner/scripts/wow-fish
+# The gamekeys source is in src/main.swift and the other files of that
+# directory. The old file would clash with main.swift.
+.config/gamekeys/src/gamekeys.swift
