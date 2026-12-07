@@ -14,10 +14,12 @@
     },
     "tool": {
       "type": "button",
-      "text": "{param:text}",
+      "text": "",
       "bordered": false,
       "contenttintcolour": "secondaryLabelColor",
-      "font": { "size": 12 },
+      "tooltip": "{param:tip}",
+      "image": { "type": "symbol", "src": "{param:symbol}", "size": { "width": 16 } },
+      "constraints": { "size": { "width": 32, "height": 32 } },
       "events": { "triggers": "actioned", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "{param:cmd}"] } }
     },
     "small": {
@@ -157,16 +159,17 @@
                   "spacing": 14,
                   "constraints": { "position": "centre" },
                   "components": [
-                    { "id": "mini", "type": "template", "src": "tool", "params": { "text": "Show the mini player", "cmd": "mini" } },
-                    { "type": "template", "src": "tool", "params": { "text": "Open the full player", "cmd": "show" } },
-                    { "type": "template", "src": "tool", "params": { "text": "Open the tray player", "cmd": "tray" } },
+                    { "id": "mini", "type": "template", "src": "tool", "params": { "symbol": "pip.exit", "tip": "Hide the mini player (M)", "cmd": "mini" } },
+                    { "type": "template", "src": "tool", "params": { "symbol": "macwindow", "tip": "Open the full player (O)", "cmd": "show" } },
+                    { "type": "template", "src": "tool", "params": { "symbol": "menubar.rectangle", "tip": "Open the tray player", "cmd": "tray" } },
                     {
                       "type": "button",
-                      "text": "Restart the app",
+                      "text": "",
                       "bordered": false,
                       "contenttintcolour": "secondaryLabelColor",
-                      "font": { "size": 12 },
-                      "tooltip": "Stop YouTube Music and open it again. Use this if the controls do not work.",
+                      "image": { "type": "symbol", "src": "arrow.clockwise", "size": { "width": 16 } },
+                      "constraints": { "size": { "width": 32, "height": 32 } },
+                      "tooltip": "Restart YouTube Music. Use this if the controls do not work.",
                       "events": {
                         "triggers": "actioned",
                         "confirm": { "message": "Restart YouTube Music?", "informativetext": "The app stops and opens again. The music stops.", "confirmbuttontext": "Restart" },
@@ -180,12 +183,15 @@
           ]
         },
         {
-          "type": "label",
-          "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume   L like   M mini player   O full player   ⌘F search   esc back",
-          "colour": "secondaryLabelColor",
-          "textalign": "centre",
-          "font": { "size": 12 },
-          "constraints": { "stretch": "horizontal" }
+          "type": "view",
+          "layout": "inline",
+          "direction": "vertical",
+          "spacing": 4,
+          "constraints": { "stretch": "horizontal" },
+          "components": [
+            { "type": "label", "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } },
+            { "type": "label", "text": "L like   M mini player   O full player   ⌘F search   esc back", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } }
+          ]
         }
       ]
     }

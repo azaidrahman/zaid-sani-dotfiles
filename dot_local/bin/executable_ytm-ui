@@ -19,7 +19,7 @@
 #   repeat   button     dim when the repeat is off
 #   vol      progress   the volume
 #   volnum   label      the volume as a number
-#   mini     button     "Show the mini player" or "Hide the mini player"
+#   mini     button     pip.enter or pip.exit, with a tooltip that says so
 #
 # Usage:
 #   ytm-ui pulse              Print the update for the current state.
@@ -114,7 +114,9 @@ pulse() {
       repeat: {opacity: (if $s.loop then 1 else 0.45 end)},
       vol: {progress: ((.volume // 0) / 100)},
       volnum: {text: (.volume // 0 | tostring)},
-      mini: {text: (if $mini == "1" then "Show the mini player" else "Hide the mini player" end)}
+      mini: (if $mini == "1"
+        then {image: symbol("pip.enter"), tooltip: "Show the mini player (M)"}
+        else {image: symbol("pip.exit"), tooltip: "Hide the mini player (M)"} end)
     }}}' <<<"$data"
 }
 
