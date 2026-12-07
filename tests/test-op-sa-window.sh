@@ -215,12 +215,15 @@ check_sa "after a failed unlock, the window stays closed" 3 "" -- read "op://Wor
 
 # --- git-credential-op ----------------------------------------------------------
 
-sed 's/{{ .workVaultName }}/Work Vault/g' "$repo_root/dot_local/bin/executable_git-credential-op.tmpl" \
-    >"$bin/git-credential-op"
+sed -e 's/{{ .workVaultName }}/Work Vault/g' -e 's/^bb_id=.*/bb_id="testid"/' \
+    "$repo_root/dot_local/bin/executable_git-credential-op.tmpl" >"$bin/git-credential-op"
 chmod +x "$bin/git-credential-op"
+sed -e 's/{{ .workVaultName }}/Work Vault/g' -e 's/^bb_id=.*/bb_id=""/' \
+    "$repo_root/dot_local/bin/executable_git-credential-op.tmpl" >"$bin/git-credential-op-noid"
+chmod +x "$bin/git-credential-op-noid"
 tag=$(scutil --get LocalHostName | tr '[:lower:]' '[:upper:]')
 gh_pat="token=ops_personal args=read op://Personal Development/$tag.PAT.GH/credential"
-bb_item="op://Work Vault/Bitbucket.$tag.API_TOKEN"
+bb_item="op://Work Vault/Bitbucket.$tag.API_TOKEN.testid"
 
 # check_cred NAME ACTION HOST WANT_OUT WANT_LOG [VAR=value ...]
 check_cred() {
@@ -257,6 +260,10 @@ check_cred "erase bitbucket" erase bitbucket.org "" ""
 check_cred "1Password fails: quit" get bitbucket.org "quit=1" \
     $'OP token=ops_work\narg=read\narg='"$bb_item/credential" FAKE_OP_FAIL="item not found"
 grep -q 'item not found' "$tmp/err" || fail "git-credential-op: 1Password fails: the message does not show the error of op"
+got=$(printf 'protocol=https\nhost=bitbucket.org\n\n' |
+    env -i HOME="$home" PATH="$bin:/usr/bin:/bin:/usr/sbin" LOG="$LOG" "$bin/git-credential-op-noid" get 2>"$tmp/err")
+[ "$got" = "quit=1" ] || fail "git-credential-op: no token ID: want [quit=1] got [$got]"
+grep -q 'bitbucketTokenId' "$tmp/err" || fail "git-credential-op: no token ID: the message does not name bitbucketTokenId"
 
 run_sa -- lock
 server_stops || fail "git-credential-op: lock did not stop the helper"

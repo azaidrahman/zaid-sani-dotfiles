@@ -7,6 +7,7 @@
 {{- $workEmail     := promptStringOnce . "workEmail"     "Work email"     -}}
 {{- $workVaultName := promptStringOnce . "workVaultName" "Work 1Password vault name" -}}
 {{- $workProjectsDir := promptStringOnce . "workProjectsDir" "Work projects dir name (under ~/projects/)" -}}
+{{- $bitbucketTokenId := promptStringOnce . "bitbucketTokenId" "ID of the Bitbucket API token of this Mac (the item Bitbucket.<HOST>.API_TOKEN.<ID>)" -}}
 
 encryption = "age"
 
@@ -29,3 +30,4 @@ encryption = "age"
   workEmail       = {{ $workEmail       | quote }}
   workVaultName   = {{ $workVaultName   | quote }}
   workProjectsDir = {{ $workProjectsDir | quote }}
+  bitbucketTokenId = {{ $bitbucketTokenId | quote }}

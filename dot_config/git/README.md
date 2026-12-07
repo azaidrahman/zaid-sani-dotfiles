@@ -33,9 +33,15 @@ push again.
 - **The rate limit is a rolling hour.** 1Password allows 1,000 reads in each
   hour for each service-account token. The hour starts at the first read, not
   at the top of the hour.
-- **To get a rotated token,** do nothing. When a token fails, git calls
-  `erase`, and the next push reads 1Password again. To start again from
+- **To get a rotated GitHub token,** do nothing. When a token fails, git
+  calls `erase`, and the next push reads 1Password again. To start again from
   1Password at once, run `op-sa lock`, then `op-sa unlock`.
+- **The Bitbucket item name ends with the token ID**
+  (`Bitbucket.<HOST>.API_TOKEN.<ID>`), so that the name shows which token it
+  holds. Each Mac keeps its ID in the chezmoi data value `bitbucketTokenId`.
+  When you rotate the token, rename the item with the new ID. Then run
+  `chezmoi init --promptString bitbucketTokenId=<ID>` and `chezmoi apply`. If
+  the value is not set, the helper tells git to stop, and names the command.
 
 ### The read budget
 
