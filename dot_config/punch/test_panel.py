@@ -37,7 +37,7 @@ class Engine:
     def score(self, n):
         self.calls.append(("score", n))
 
-    def toggle_pill(self):
+    def toggle_section(self):
         self.calls.append(("pill",))
         self.hidden = not self.hidden
         return self.hidden

@@ -21,8 +21,7 @@ def ui(env, tmp_path, monkeypatch):
     monkeypatch.setattr(punch, "TOPICS", topics)
     monkeypatch.setattr(punch, "DRAFT", tmp_path / "punch-panel.json")
     monkeypatch.setattr(punch, "DRAFT_LOCK", tmp_path / "punch-panel.lock")
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
-    monkeypatch.setattr(punch, "start_pill", lambda: None)
+    monkeypatch.setattr(punch, "SECTION_FLAG", tmp_path / "punch-pill.hidden")
     return env
 
 
@@ -76,35 +75,42 @@ def test_a_new_topic_goes_on_its_own_line_at_the_end(tmp_path, monkeypatch):
     assert topics.read_text() == "Go\nWork\nResearch\n"
 
 
-def test_a_live_start_shows_the_pill_and_opens_the_session(monkeypatch, tmp_path):
-    opened, pill_started = [], []
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
+def test_a_live_start_opens_the_session_and_shows_the_section_again(
+        monkeypatch, tmp_path):
+    # The user hid the punch section in the last session. A new session
+    # must show.
+    opened = []
+    flag = tmp_path / "punch-pill.hidden"
+    flag.touch()
+    monkeypatch.setattr(punch, "SECTION_FLAG", flag)
     monkeypatch.setattr(
         punch.lifecycle, "open_session",
         lambda topic, minutes, start_at, focus="": opened.append(
             (topic, minutes, focus)))
-    monkeypatch.setattr(punch, "start_pill", lambda: pill_started.append(True))
     assert punch.start_live("Work", 50, datetime.now(), "fix login") is True
-    assert opened == [("Work", 50, "fix login")] and pill_started == [True]
+    assert opened == [("Work", 50, "fix login")] and not flag.exists()
 
 
-def test_a_start_on_an_open_session_starts_no_pill(monkeypatch, tmp_path):
+def test_a_start_on_an_open_session_is_refused(monkeypatch, tmp_path):
     def refuse(*a, **k):
         raise punch.lifecycle.SessionOpen("A session is already open.")
 
-    pill_started = []
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
+    monkeypatch.setattr(punch, "SECTION_FLAG", tmp_path / "punch-pill.hidden")
     monkeypatch.setattr(punch.lifecycle, "open_session", refuse)
-    monkeypatch.setattr(punch, "start_pill", lambda: pill_started.append(True))
     assert punch.start_live("Work", 50, datetime.now()) is False
-    assert pill_started == []
 
 
-def test_the_pill_toggle_tells_if_the_pill_is_hidden(monkeypatch, tmp_path):
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
-    monkeypatch.setattr(punch, "pill_runs", lambda: True)
-    assert punch.toggle_pill() is True and punch.PILL_FLAG.exists()
-    assert punch.toggle_pill() is False and not punch.PILL_FLAG.exists()
+def test_the_section_flag_flips(monkeypatch, tmp_path):
+    monkeypatch.setattr(punch, "SECTION_FLAG", tmp_path / "punch-pill.hidden")
+    assert punch.toggle_section() is True and punch.SECTION_FLAG.exists()
+    assert punch.toggle_section() is False and not punch.SECTION_FLAG.exists()
+
+
+def test_off_for_today_writes_the_date(monkeypatch, tmp_path):
+    # The card reads this date. The red look stays off until the next day.
+    monkeypatch.setattr(punch, "OFF_DAY", tmp_path / "punch-off-day")
+    punch.off_today(datetime(2026, 12, 7, 9, 30))
+    assert punch.OFF_DAY.read_text().strip() == "2026-12-07"
 
 
 def test_the_keys_of_the_panel_start_a_session(ui):

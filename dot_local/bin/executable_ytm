@@ -25,7 +25,8 @@ process_name="YouTube Music for Desktop"
 # Contents/Frameworks. Tests set YTM_APP_PATTERN to find a fake app.
 app_pattern="${YTM_APP_PATTERN:-${process_name}.app/Contents/MacOS/}"
 hud_bin="${YTM_HUD_BIN:-$HOME/.config/karabiner/scripts/ytm-hud}"
-mini_bin="$HOME/.config/karabiner/scripts/ytm-mini"
+# The corner card shows the mini player as its music section.
+mini_bin="$HOME/.config/karabiner/scripts/corner-card"
 
 usage() {
   cat <<'EOF'
@@ -298,8 +299,8 @@ case "${1:-}" in
     ;;
   tray) tray ;;
   mini)
-    # The LaunchAgent com.zaid.ytm-mini runs the player. This call only sends
-    # a command to it.
+    # The LaunchAgent com.zaid.corner-card runs the card. This call only
+    # sends a command to it.
     exec "$mini_bin" "${2:-toggle}"
     ;;
   restart) restart ;;

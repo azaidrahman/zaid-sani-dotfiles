@@ -32,8 +32,6 @@ log = logging.getLogger("punch")
 LOG_PATH = Path.home() / ".local/state/punch.log"
 TOPICS = Path.home() / "vaults/Polaris/5-Workbook/Topics.md"
 
-# The HUD binary shows the toast and the pill.
-HUD = Path.home() / ".config/karabiner/scripts/timer-hud"
 # The resync runs as its own process, because it takes minutes.
 RESYNC_SCRIPT = Path(__file__).with_name("resync.py")
 
@@ -42,10 +40,16 @@ RESYNC_SCRIPT = Path(__file__).with_name("resync.py")
 # starts. The user presses play or shuffle on the page.
 MOODIST_URL = "https://moodist.mvze.net/"
 
-# The pill is a small floating HUD that shows the title and the time left
-# of the open session. Its flag file hides it. The pill reads the flag on
-# each tick, so the toggle needs no restart.
-PILL_FLAG = Path.home() / ".local/state/punch-pill.hidden"
+# The card program (corner-card) shows the open session: in the punch
+# section of the card, or in the notch pill when one monitor is connected.
+# This flag file hides the session there. The card reads the flag one time
+# each second, so the toggle needs no restart. The file keeps the name that
+# it had when only the pill read it.
+SECTION_FLAG = Path.home() / ".local/state/punch-pill.hidden"
+
+# The card shows a red outline in work hours when no session is open. This
+# file holds one date. On that date the card shows no red outline.
+OFF_DAY = Path.home() / ".local/state/punch-off-day"
 
 # The draft of the panel: the screen that shows, and the answers so far.
 DRAFT = Path.home() / ".local/state/punch-panel.json"
@@ -119,7 +123,7 @@ def add_topic(name: str) -> None:
 
 def start_live(topic: str, minutes: int, start_at: datetime,
                focus: str = "") -> bool:
-    """Open a live session and show its pill.
+    """Open a live session and show it on the card.
 
     The start waits for nothing. The started event shows the toast. Return
     False if a session is already open.
@@ -128,50 +132,28 @@ def start_live(topic: str, minutes: int, start_at: datetime,
         lifecycle.open_session(topic, minutes, start_at, focus)
     except lifecycle.SessionOpen:
         return False
-    # A new session always shows its pill, even when the last one was hidden.
-    PILL_FLAG.unlink(missing_ok=True)
-    start_pill()
+    # A new session always shows, also when the user hid the last one.
+    SECTION_FLAG.unlink(missing_ok=True)
     return True
 
 
-def start_pill() -> None:
-    """Start the pill for the open session. A pill that runs is replaced.
-
-    The pill quits by itself when the session closes, so there is no
-    stop call. A machine with no HUD binary has no pill.
-    """
-    if not HUD.exists():
-        return
-    subprocess.run(["pkill", "-f", "timer-hud pill"], capture_output=True)
-    try:
-        subprocess.Popen([str(HUD), "pill"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
-    except Exception as e:
-        log.warning("the pill failed to start: %s", e)
-
-
-def pill_runs() -> bool:
-    """Return True if the pill process runs."""
-    r = subprocess.run(["pgrep", "-f", "timer-hud pill"], capture_output=True)
-    return r.returncode == 0
-
-
-def toggle_pill() -> bool:
-    """Hide the pill, or show it. Return True if the pill is now hidden.
-
-    A show starts the pill again if it has quit.
-    """
-    if PILL_FLAG.exists():
-        PILL_FLAG.unlink()
-        log.info("pill shown")
-        if not pill_runs():
-            start_pill()
+def toggle_section() -> bool:
+    """Hide the session on the card, or show it. Return True if it is hidden."""
+    if SECTION_FLAG.exists():
+        SECTION_FLAG.unlink()
+        log.info("punch section shown")
         return False
-    PILL_FLAG.parent.mkdir(parents=True, exist_ok=True)
-    PILL_FLAG.touch()
-    log.info("pill hidden")
+    SECTION_FLAG.parent.mkdir(parents=True, exist_ok=True)
+    SECTION_FLAG.touch()
+    log.info("punch section hidden")
     return True
+
+
+def off_today(now: datetime) -> None:
+    """Keep the red outline of the card off until the next day."""
+    OFF_DAY.parent.mkdir(parents=True, exist_ok=True)
+    OFF_DAY.write_text(f"{now:%Y-%m-%d}\n")
+    log.info("the red outline is off for today")
 
 
 def start_resync() -> None:
@@ -203,7 +185,7 @@ class Engine:
 
     start_live = staticmethod(start_live)
     log_retro = staticmethod(lifecycle.log_retro)
-    toggle_pill = staticmethod(toggle_pill)
+    toggle_section = staticmethod(toggle_section)
     open_moodist = staticmethod(open_moodist)
     start_resync = staticmethod(start_resync)
     add_topic = staticmethod(add_topic)
@@ -259,7 +241,7 @@ def panel_context(now: datetime) -> panel.Context:
         topics = []
     return panel.Context(now=now, topics=topics, last_topic=last_topic(),
                          day=day_notes(now.date()),
-                         pill_hidden=PILL_FLAG.exists())
+                         section_hidden=SECTION_FLAG.exists())
 
 
 def ui(cmd: str, args: list) -> dict:
@@ -316,6 +298,7 @@ if __name__ == "__main__":
     sub.add_parser("keep")
     sub.add_parser("end")
     sub.add_parser("discard")
+    sub.add_parser("off-today")
     s = sub.add_parser("score")
     s.add_argument("n", type=int, choices=range(1, 11))
     s = sub.add_parser("cal-create")
@@ -337,6 +320,8 @@ if __name__ == "__main__":
         lifecycle.end()
     elif a.cmd == "discard":
         lifecycle.discard()
+    elif a.cmd == "off-today":
+        off_today(datetime.now())
     elif a.cmd == "score":
         lifecycle.score(a.n)
     elif a.cmd == "cal-create":

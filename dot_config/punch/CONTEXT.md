@@ -61,8 +61,8 @@ the state. The user never needs the mouse.
 _Avoid_: dialog, popup, overlay, prompt window
 
 **HUD**:
-The Swift program that shows the toast and the pill. It showed every prompt
-before the panel did.
+The Swift program that shows the toast. It showed every prompt before the
+panel did, and it showed the pill before the card did.
 _Avoid_: dialog, popup, overlay, panel
 
 **Keeper**:
@@ -91,10 +91,37 @@ executable file in `~/.config/punch/channels/`. The `mac` channel shows a
 toast and plays a sound.
 _Avoid_: notifier, plugin, handler, integration
 
+**Card**:
+The small floating window in a corner of the second monitor. The Swift
+program `corner-card` shows it. The card has the punch section above the
+mini player for YouTube Music. A section shows only when it has content.
+While the user holds Option, each section shows its buttons.
+_Avoid_: widget, overlay, mini player, timer window
+
+**Punch section**:
+The part of the card that shows the open session: the focus of the session,
+or the topic, the end time, the time left in the timebox, and a bar. A pause
+is amber. After the end of the timebox, the section shows the time past the
+end. The user hides it or shows it with the H key of the panel while a
+session is open. A new session always shows it again.
+_Avoid_: badge, timer, punch widget
+
+**Red look**:
+The look of the card when no session is open: the text "No punch running"
+and a red outline. It shows only from Monday to Friday, from 08:00 to 17:00,
+and only when the Mac had input in the last 5 minutes. The H key does not
+hide it.
+_Avoid_: alarm, warning, nag
+
+**Off for today**:
+A button of the red look. It stops the red look until the next day. Punch
+keeps the date in `~/.local/state/punch-off-day`.
+_Avoid_: snooze, mute, dismiss
+
 **Pill**:
-A small floating window. It shows the focus of the live session, or the
-topic, and the time left in the timebox. The user hides it or shows it with
-the H key of the panel while a session is open.
+The small form of the punch section, for a Mac with one monitor. It shows
+on each side of the notch: the focus or the topic and the time left, or "No
+punch" in red.
 _Avoid_: badge, widget, overlay, timer window
 
 ## Notes on the model

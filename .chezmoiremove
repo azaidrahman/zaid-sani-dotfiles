@@ -111,3 +111,9 @@ tests/test-omp.zsh
 # The gamekeys source is in src/main.swift and the other files of that
 # directory. The old file would clash with main.swift.
 .config/gamekeys/src/gamekeys.swift
+# The corner card replaces the YouTube Music mini player. The card shows the
+# punch section above the music section. The old files are in
+# archive/karabiner/.
+Library/LaunchAgents/com.zaid.ytm-mini.plist
+.config/karabiner/src/ytm-mini.swift
+.config/karabiner/scripts/ytm-mini

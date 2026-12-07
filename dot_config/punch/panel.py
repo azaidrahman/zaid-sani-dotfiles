@@ -54,7 +54,7 @@ class Context:
     last_topic: str | None = None
     # The sessions of today: (topic, start, end) for each one.
     day: list = field(default_factory=list)
-    pill_hidden: bool = False
+    section_hidden: bool = False
 
     @property
     def last_end(self):
@@ -520,8 +520,8 @@ def live_texts(s: dict, now: datetime) -> dict:
 
 
 def _live_hint(ctx) -> str:
-    pill = "show" if ctx.pill_hidden else "hide"
-    return f"E end and log   D discard   H {pill} the pill   esc close"
+    word = "show" if ctx.section_hidden else "hide"
+    return f"E end and log   D discard   H {word} on the card   esc close"
 
 
 def _live(draft, s, ctx):
@@ -759,7 +759,7 @@ def _on_live(key, values, draft, s, ctx, engine):
         draft["discard_armed"] = True
         return _hint(draft, DISCARD_HINT)
     if key == "pill":
-        ctx.pill_hidden = engine.toggle_pill()
+        ctx.section_hidden = engine.toggle_section()
     return _hint(draft, _live_hint(ctx))
 
 

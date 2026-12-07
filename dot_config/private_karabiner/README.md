@@ -26,7 +26,7 @@ Goku-based Karabiner-Elements config managed by chezmoi.
 │   ├── help-hud.swift
 │   ├── time-hud.swift
 │   ├── ytm-hud.swift      # YouTube Music volume and seek HUD (run by ~/.local/bin/ytm)
-│   └── ytm-mini.swift     # YouTube Music mini player (run by the LaunchAgent com.zaid.ytm-mini)
+│   └── corner-card.swift  # Punch section and YouTube Music mini player (run by the LaunchAgent com.zaid.corner-card)
 └── data/
     └── fkey-pool.json     # Persistent F-key slot assignments
 ```
