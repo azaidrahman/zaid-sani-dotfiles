@@ -39,9 +39,11 @@ push again.
 - **The Bitbucket item name ends with the token ID**
   (`Bitbucket.<HOST>.API_TOKEN.<ID>`), so that the name shows which token it
   holds. Each Mac keeps its ID in the chezmoi data value `bitbucketTokenId`.
-  When you rotate the token, rename the item with the new ID. Then run
-  `chezmoi init --promptString bitbucketTokenId=<ID>` and `chezmoi apply`. If
-  the value is not set, the helper tells git to stop, and names the command.
+  When you rotate the token, rename the item with the new ID. Then set
+  `bitbucketTokenId = "<ID>"` in `~/.config/chezmoi/chezmoi.toml`, and run
+  `chezmoi apply`. Do not use `chezmoi init --promptString`: it matches the
+  prompt text, not the name of the value. If the value is not set, the helper
+  tells git to stop, and says what to do.
 
 ### The read budget
 
