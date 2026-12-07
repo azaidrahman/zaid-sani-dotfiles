@@ -48,17 +48,9 @@ def _apply(s: dict, action: str, at: datetime, now: datetime) -> bool:
     The caller holds the lock of the state file.
     """
     if action == "pause":
-        s["paused_at"] = at.isoformat()
-        log.info("session paused at %s", s["paused_at"])
-        events.emit("paused", s)
+        lifecycle.start_pause(s, at, manual=False)
     elif action == "resume":
-        paused_at = datetime.fromisoformat(s["paused_at"])
-        s["pauses"].append({"from": s["paused_at"], "to": at.isoformat()})
-        planned_end = datetime.fromisoformat(s["planned_end"]) + (at - paused_at)
-        s["planned_end"] = planned_end.isoformat()
-        s["paused_at"] = None
-        log.info("session on again, ends %s", s["planned_end"])
-        events.emit("resumed", s)
+        lifecycle.end_pause(s, at)
     elif action == "ring":
         s["score_due"] = (now + timedelta(seconds=outcome.SCORE_WAIT)).isoformat()
         log.info("timebox ended, score due %s", s["score_due"])

@@ -201,6 +201,12 @@ class Engine:
     def score(self, n: int):
         return lifecycle.score(n)
 
+    def pause(self):
+        return lifecycle.pause()
+
+    def resume(self):
+        return lifecycle.resume()
+
 
 @contextmanager
 def draft_locked():
@@ -279,17 +285,8 @@ def ui_json(argv: list) -> str:
         return json.dumps({"update": {"ids": {"hint": {"text": FAILED_HINT}}}})
 
 
-if __name__ == "__main__":
-    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
-                        format="%(asctime)s %(levelname)s %(message)s")
-
-    # The values of a panel key are free text. They can start with a dash,
-    # so argparse does not read them.
-    if sys.argv[1:2] == ["ui"] and len(sys.argv) > 2:
-        print(ui_json(sys.argv[2:]))
-        sys.exit(0)
-
+def command(argv: list) -> None:
+    """Run one command of punch. The corner card and launchd run these."""
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("start")
@@ -298,6 +295,8 @@ if __name__ == "__main__":
     sub.add_parser("keep")
     sub.add_parser("end")
     sub.add_parser("discard")
+    sub.add_parser("pause")
+    sub.add_parser("resume")
     sub.add_parser("off-today")
     s = sub.add_parser("score")
     s.add_argument("n", type=int, choices=range(1, 11))
@@ -309,7 +308,7 @@ if __name__ == "__main__":
     s.add_argument("--start", required=True, type=datetime.fromisoformat)
     s.add_argument("--end", required=True, type=datetime.fromisoformat)
     s.add_argument("--suffix", default="")
-    a = p.parse_args()
+    a = p.parse_args(argv)
     if a.cmd == "start":
         if not start_live(a.topic, a.minutes, datetime.now()):
             raise SystemExit("A session is already open. "
@@ -320,6 +319,10 @@ if __name__ == "__main__":
         lifecycle.end()
     elif a.cmd == "discard":
         lifecycle.discard()
+    elif a.cmd == "pause":
+        lifecycle.pause()
+    elif a.cmd == "resume":
+        lifecycle.resume()
     elif a.cmd == "off-today":
         off_today(datetime.now())
     elif a.cmd == "score":
@@ -328,3 +331,16 @@ if __name__ == "__main__":
         cal.run_create(a.topic, a.start, a.end)
     elif a.cmd == "cal-close":
         cal.run_close(a.start, a.end, a.suffix)
+
+
+if __name__ == "__main__":
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s")
+
+    # The values of a panel key are free text. They can start with a dash,
+    # so argparse does not read them.
+    if sys.argv[1:2] == ["ui"] and len(sys.argv) > 2:
+        print(ui_json(sys.argv[2:]))
+        sys.exit(0)
+    command(sys.argv[1:])

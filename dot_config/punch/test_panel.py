@@ -37,6 +37,14 @@ class Engine:
     def score(self, n):
         self.calls.append(("score", n))
 
+    def pause(self):
+        self.calls.append(("pause",))
+        return session(paused_at=at(10, 20), manual_pause=True)
+
+    def resume(self):
+        self.calls.append(("resume",))
+        return session(planned_end=at(11, 0))
+
     def toggle_section(self):
         self.calls.append(("pill",))
         self.hidden = not self.hidden
@@ -328,7 +336,39 @@ def test_a_pulse_updates_the_time_left():
     draft, _ = panel.open_panel(session(), ctx())
     draft, _ = panel.refocus(draft, session(), ctx())
     _, action = panel.pulse(draft, session(), ctx(now=at(10, 20)))
-    assert set(action["update"]["ids"]) == {"sub", "left", "bar"}
+    assert set(action["update"]["ids"]) == {"sub", "left", "bar", "hint"}
+
+
+@pytest.mark.parametrize("s,call,left,word", [
+    (session(), "pause", "paused since 10:20", "resume"),
+    (session(paused_at=at(10, 15)), "resume", "40:00 left", "pause"),
+], ids=["a session that runs", "a session in a pause"])
+def test_the_pause_key_pauses_or_resumes_and_shows_the_result(s, call, left, word):
+    draft, action, engine = walk([("pause",)], s=s, c=ctx(now=at(10, 20)))
+    assert engine.calls == [(call,)]
+    ids = action["update"]["ids"]
+    assert ids["left"]["text"] == left and f"P/↩ {word}" in ids["hint"]["text"]
+
+
+def test_the_p_key_and_the_return_key_are_the_pause_keys():
+    view = screen_of(panel.open_panel(session(), ctx())[1])
+    pause = [k["shortcut"] for k in view["shortcuts"]
+             if k["action"] == panel._do("pause")]
+    assert sorted(pause) == ["p", "↩"]
+
+
+def test_a_pulse_shows_a_pause_that_started_outside_the_panel():
+    draft, _ = panel.open_panel(session(), ctx())
+    draft, _ = panel.refocus(draft, session(), ctx())
+    _, action = panel.pulse(draft, session(paused_at=at(10, 15)),
+                            ctx(now=at(10, 20)))
+    assert "P/↩ resume" in action["update"]["ids"]["hint"]["text"]
+
+
+def test_a_pulse_keeps_the_question_of_the_discard():
+    draft, _, _ = walk([("discard",)], s=session())
+    _, action = panel.pulse(draft, session(), ctx(now=at(10, 20)))
+    assert action["update"]["ids"]["hint"]["text"] == panel.DISCARD_HINT
 
 
 def test_a_pulse_moves_the_live_screen_to_the_score():
