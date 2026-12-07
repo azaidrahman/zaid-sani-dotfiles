@@ -71,3 +71,37 @@ def test_a_row_that_cannot_be_saved_still_sends_the_event(env, monkeypatch):
     env.start("Work", 50, at(10, 0))
     lifecycle.end(now=at(10, 30))
     assert env.emitted[-1][0] == "cancelled" and "not saved" in env.toasts[-1]
+
+
+def test_a_pause_of_the_user_starts_now_and_tells_the_channels(env):
+    env.start("Work", 50, at(10, 0))
+    s = lifecycle.pause(now=at(10, 20))
+    assert s == state.load()
+    assert (s["paused_at"], s["manual_pause"]) == (at(10, 20).isoformat(), True)
+    assert env.emitted[-1][0] == "paused"
+
+
+def test_a_resume_moves_the_end_by_the_length_of_the_pause(env):
+    env.start("Work", 50, at(10, 0))
+    state.update(lambda s: s.update(paused_at=at(10, 20).isoformat(),
+                                    manual_pause=True))
+    s = lifecycle.resume(now=at(10, 35))
+    assert s["pauses"] == [{"from": at(10, 20).isoformat(),
+                            "to": at(10, 35).isoformat()}]
+    assert s["planned_end"] == at(11, 5).isoformat()
+    assert s["paused_at"] is None and not s["manual_pause"]
+    assert env.emitted[-1][0] == "resumed"
+
+
+@pytest.mark.parametrize("command,change", [
+    (lifecycle.pause, {"score_due": at(10, 53).isoformat()}),
+    (lifecycle.pause, {"paused_at": at(10, 15).isoformat()}),
+    (lifecycle.resume, {}),
+], ids=["a pause after the timebox", "a pause in a pause",
+        "a resume with no pause"])
+def test_a_command_that_does_not_fit_the_session_changes_nothing(
+        env, command, change):
+    env.start("Work", 50, at(10, 0))
+    before = state.update(lambda s: s.update(change))
+    assert command(now=at(10, 20)) is None
+    assert state.load() == before and env.emitted[-1][0] == "started"

@@ -519,9 +519,23 @@ def live_texts(s: dict, now: datetime) -> dict:
     }
 
 
-def _live_hint(ctx) -> str:
+def _live_hint(ctx, s: dict) -> str:
+    pause = "resume" if s.get("paused_at") else "pause"
     word = "show" if ctx.section_hidden else "hide"
-    return f"E end and log   D discard   H {word} on the card   esc close"
+    return (f"P/↩ {pause}   E end   D discard   "
+            f"H {word} on the card   esc close")
+
+
+def _live_update(draft: dict, s: dict, ctx) -> dict:
+    """Return the action that shows the session on the live screen."""
+    t = live_texts(s, ctx.now)
+    # The question of the discard stays until the next key.
+    hint = DISCARD_HINT if draft["discard_armed"] else _live_hint(ctx, s)
+    return {"update": {"ids": {
+        "sub": {"text": t["sub"]},
+        "left": {"text": t["left"], "colour": t["colour"]},
+        "bar": {"progress": t["progress"]},
+        "hint": {"text": hint}}}}
 
 
 def _live(draft, s, ctx):
@@ -534,9 +548,10 @@ def _live(draft, s, ctx):
         {"id": "bar", "type": "progress", "style": "linear", "thickness": 6,
          "colour": "labelColor", "progress": t["progress"],
          "constraints": {"stretch": "horizontal"}},
-    ], [_key("e", "end"), _key("d", "discard"), _key("h", "pill")],
+    ], [_key("p", "pause"), _key("↩", "pause"), _key("e", "end"),
+        _key("d", "discard"), _key("h", "pill")],
         focusable=True)
-    return view, "A session is open", _live_hint(ctx)
+    return view, "A session is open", _live_hint(ctx, s)
 
 
 def _score(draft, s, ctx):
@@ -610,11 +625,7 @@ def pulse(draft: dict, s, ctx: Context):
         return refocus(draft, s, ctx)
     if draft["screen"] != "live":
         return draft, {}
-    t = live_texts(s, ctx.now)
-    return draft, {"update": {"ids": {
-        "sub": {"text": t["sub"]},
-        "left": {"text": t["left"], "colour": t["colour"]},
-        "bar": {"progress": t["progress"]}}}}
+    return draft, _live_update(draft, s, ctx)
 
 
 def _value(values: list, index: int) -> str:
@@ -758,9 +769,14 @@ def _on_live(key, values, draft, s, ctx, engine):
             return _done()
         draft["discard_armed"] = True
         return _hint(draft, DISCARD_HINT)
+    if key == "pause":
+        # The key ends a pause of each kind, and it starts a manual pause.
+        # A command that does not fit the session gives None. Then the
+        # next pulse shows the session as it is.
+        s = (engine.resume() if s.get("paused_at") else engine.pause()) or s
     if key == "pill":
         ctx.section_hidden = engine.toggle_section()
-    return _hint(draft, _live_hint(ctx))
+    return draft, _live_update(draft, s, ctx)
 
 
 def _on_score(key, values, draft, s, ctx, engine):

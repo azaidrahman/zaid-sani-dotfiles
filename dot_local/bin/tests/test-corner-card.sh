@@ -113,6 +113,25 @@ presses "the question of Discard ends after 3 seconds" "arm arm" d@5 d@8.5
 presses "a press soon after a command does nothing" "run ignore run" p@5 p@6 p@7.5
 presses "new buttons take no press in the first second" "ignore run" p@0.5 p@1
 
+# buttons <name> <want> <kind>
+# A button is its word, an = sign, and the command that it runs. "panel"
+# opens the panel of punch. Each other command is a command of punch.py.
+buttons() {
+  local name="$1" want="$2" got
+  got="$("$tmp/corner-card" buttons "$3")"
+  if [[ $got == "$want" ]]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: got [$got], want [$want]"
+    fails=$((fails + 1))
+  fi
+}
+
+buttons "a session that runs can pause" "End=end Pause=pause Discard=discard Open=panel" running
+buttons "a session in a pause can resume" "End=end Resume=resume Discard=discard Open=panel" paused
+buttons "a session past its end can get a score" "Score=panel Discard=discard" over
+buttons "no session can start one" "Start=panel Off for today=off-today" idle
+
 if ((fails)); then
   echo "$fails failed"
   exit 1

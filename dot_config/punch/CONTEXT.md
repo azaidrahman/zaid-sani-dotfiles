@@ -73,11 +73,19 @@ again if the keeper stopped.
 _Avoid_: timer, daemon, watcher, checker
 
 **Pause**:
-A span of an open session in which the user was away. A pause starts after 5
-minutes with no input, and it ends at the next input. A pause does not count
-as work, and it moves the end of the timebox later. Time that the keeper did
-not see, for example a sleep, is also a pause.
+A span of an open session that does not count as work. A pause moves the end
+of the timebox later. The keeper starts a pause after 5 minutes with no
+input, and the next input ends it. Time that the keeper did not see, for
+example a sleep, is also a pause. A pause of 30 minutes ends the session at
+the start of the pause.
 _Avoid_: break, idle time, gap, suspension
+
+**Manual pause**:
+A pause that the user starts, with the P key or the return key of the panel,
+or with the Pause button of the card. Input does not end it. Only the user
+ends it, with the same keys or with the Resume button. A manual pause of 2
+hours ends the session at the start of the pause.
+_Avoid_: hold, break, stop, freeze
 
 **Event**:
 A message that punch sends when a session changes. The events are `started`,

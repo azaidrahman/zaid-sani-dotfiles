@@ -5,6 +5,8 @@ from datetime import datetime, timedelta
 IDLE_LIMIT = 300
 # A pause this long closes the session.
 PAUSE_LIMIT = 1800
+# A pause that the user started can be longer, for a meal or a meeting.
+MANUAL_PAUSE_LIMIT = 7200
 # The seconds that a finished timebox waits for its score.
 SCORE_WAIT = 180
 # The score of a session that nobody scored.
@@ -29,8 +31,14 @@ def decide(s: dict, now: datetime, idle: float, display_awake: bool):
 
     paused_at = _time(s.get("paused_at"))
     if paused_at is not None:
-        if (now - paused_at).total_seconds() >= PAUSE_LIMIT:
+        manual = bool(s.get("manual_pause"))
+        limit = MANUAL_PAUSE_LIMIT if manual else PAUSE_LIMIT
+        if (now - paused_at).total_seconds() >= limit:
             return "cancel", paused_at
+        if manual:
+            # The user started this pause, so only the user ends it. Input
+            # does not end it: the user can be at the Mac for other work.
+            return "none", now
         # Input since the last check means that the user is back. The idle
         # time is not compared with the start of the pause: the two come
         # from different clocks. A long gap is a sleep, and the idle time

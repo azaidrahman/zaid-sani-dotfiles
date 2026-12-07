@@ -40,6 +40,7 @@ import AppKit
 //   corner-card decide <options>          Print the look of the punch section.
 //   corner-card snapshot <png> <options>  Draw the card into a PNG file.
 //   corner-card presses <press>...        Print the answer to each press.
+//   corner-card buttons <kind>            Print the buttons of one look.
 //
 // "hide" keeps the music section hidden until "show" or "toggle". "reset"
 // puts the card back in the bottom-right corner. "ytm mini" runs these
@@ -57,6 +58,8 @@ import AppKit
 // kind, title, detail, clock, progress, outline.
 // "presses" is also for tests. It tells which presses on the buttons of the
 // punch section count. See the struct Presses.
+// "buttons" is also for tests. It prints each button of one look as its word
+// and its command. See the function buttonPlan.
 //
 // Punch data: the program reads ~/.local/state/punch.json one time each
 // second. It starts no other program to do that. punch.py writes the file.
@@ -294,7 +297,34 @@ struct Presses {
     }
 }
 
+// The buttons of the punch section for each kind of look: the word on the
+// button, and the command that it runs. "panel" opens the panel of punch.
+// Each other command is a command of punch.py. "discard" asks one time more.
+func buttonPlan(_ kind: Kind) -> [(word: String, command: String)] {
+    switch kind {
+    case .running:
+        return [("End", "end"), ("Pause", "pause"), ("Discard", "discard"), ("Open", "panel")]
+    case .paused:
+        return [("End", "end"), ("Resume", "resume"), ("Discard", "discard"), ("Open", "panel")]
+    case .over:
+        return [("Score", "panel"), ("Discard", "discard")]
+    case .idle:
+        return [("Start", "panel"), ("Off for today", "off-today")]
+    case .none:
+        return []
+    }
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
+
+// "buttons" prints the buttons of one kind of look.
+if args.first == "buttons" {
+    guard args.count == 2, let kind = Kind(rawValue: args[1]) else {
+        fail("usage: corner-card buttons running|paused|over|idle|none")
+    }
+    print(buttonPlan(kind).map { "\($0.word)=\($0.command)" }.joined(separator: " "))
+    exit(0)
+}
 
 // "presses" answers each press on buttons that showed at second 0. A press
 // is "d@<seconds>" for Discard, or "p@<seconds>" for each other button.
@@ -737,23 +767,15 @@ func discardButton() -> Button {
 var buttonKind = Kind.none
 
 func setPunchButtons(_ kind: Kind) {
-    // A paused session has the buttons of a session that runs.
-    let group = kind == .paused ? Kind.running : kind
-    guard group != buttonKind else { return }
-    buttonKind = group
+    guard kind != buttonKind else { return }
+    buttonKind = kind
     punchControls.subviews.forEach { $0.removeFromSuperview() }
-    var buttons: [Button] = []
-    switch group {
-    case .running, .paused:
-        buttons = [punchButton("End & log") { punch("end") }, discardButton(),
-                   punchButton("Open") { openPanel() }]
-    case .over:
-        buttons = [punchButton("Score") { openPanel() }, discardButton()]
-    case .idle:
-        buttons = [punchButton("Start") { openPanel() },
-                   punchButton("Off for today") { punch("off-today") }]
-    case .none:
-        break
+    let buttons: [Button] = buttonPlan(kind).map { plan in
+        switch plan.command {
+        case "discard": return discardButton()
+        case "panel": return punchButton(plan.word) { openPanel() }
+        default: return punchButton(plan.word) { punch(plan.command) }
+        }
     }
     let gap: CGFloat = 8
     let each = (innerWidth - gap * CGFloat(max(buttons.count - 1, 0))) / CGFloat(max(buttons.count, 1))
@@ -1054,7 +1076,7 @@ if args.first == "snapshot" {
 if let word = args.first {
     guard args.count == 1, commands.contains(word) else {
         fail("usage: corner-card [toggle|show|hide|reset]\n"
-            + "       corner-card decide|snapshot|presses <options>")
+            + "       corner-card decide|snapshot|presses|buttons <options>")
     }
     DistributedNotificationCenter.default().postNotificationName(
         commandName, object: word, userInfo: nil, deliverImmediately: true)

@@ -89,6 +89,70 @@ def finish(s: dict, status: str, end_at: datetime, distraction) -> None:
           "--suffix", suffix)
 
 
+def start_pause(s: dict, at: datetime, manual: bool) -> None:
+    """Start a pause of the session at this time, and tell the channels.
+
+    The keeper starts a pause when the user is away, and input ends it.
+    The user starts a manual pause, and only a resume ends it. The caller
+    holds the lock of the state file and saves the session.
+    """
+    s["paused_at"] = at.isoformat()
+    s["manual_pause"] = manual
+    log.info("session paused at %s%s", s["paused_at"],
+             " by the user" if manual else "")
+    events.emit("paused", s)
+
+
+def end_pause(s: dict, at: datetime) -> None:
+    """End the open pause at this time, and tell the channels.
+
+    The pause does not count as work, so the planned end moves later by
+    the length of the pause. The caller holds the lock of the state file
+    and saves the session.
+    """
+    paused_at = datetime.fromisoformat(s["paused_at"])
+    s["pauses"].append({"from": s["paused_at"], "to": at.isoformat()})
+    planned_end = datetime.fromisoformat(s["planned_end"]) + (at - paused_at)
+    s["planned_end"] = planned_end.isoformat()
+    s["paused_at"] = None
+    s["manual_pause"] = False
+    log.info("session on again, ends %s", s["planned_end"])
+    events.emit("resumed", s)
+
+
+def _change(fits, fn):
+    """Change the open session with fn(s) if fits(s). Return it, or None."""
+    with state.locked():
+        s = state.load()
+        if s is None or not fits(s):
+            return None
+        fn(s)
+        state.save(s)
+        return s
+
+
+def pause(now: datetime | None = None):
+    """Start a manual pause on the request of the user. Return the session.
+
+    Return None, and change nothing, if no session is open, if the session
+    is already in a pause, or if its timebox ended.
+    """
+    now = now or datetime.now()
+    return _change(
+        lambda s: not s.get("paused_at") and not s.get("score_due"),
+        lambda s: start_pause(s, now, manual=True))
+
+
+def resume(now: datetime | None = None):
+    """End the open pause on the request of the user. Return the session.
+
+    Return None, and change nothing, if no session is in a pause.
+    """
+    now = now or datetime.now()
+    return _change(lambda s: bool(s.get("paused_at")),
+                   lambda s: end_pause(s, now))
+
+
 def end(now: datetime | None = None):
     """End the open session on the request of the user. Return it, or None.
 

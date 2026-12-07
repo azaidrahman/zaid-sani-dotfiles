@@ -139,10 +139,25 @@ def test_the_engine_gives_each_key_to_its_lifecycle_function(monkeypatch):
                         lambda n: calls.append(("score", n)))
     monkeypatch.setattr(punch.lifecycle, "discard",
                         lambda: calls.append(("discard",)))
+    monkeypatch.setattr(punch.lifecycle, "pause",
+                        lambda: calls.append(("pause",)))
+    monkeypatch.setattr(punch.lifecycle, "resume",
+                        lambda: calls.append(("resume",)))
     engine = punch.Engine()
     engine.score(7)
     engine.discard()
-    assert calls == [("score", 7), ("discard",)]
+    engine.pause()
+    engine.resume()
+    assert calls == [("score", 7), ("discard",), ("pause",), ("resume",)]
+
+
+@pytest.mark.parametrize("word", ["end", "discard", "pause", "resume"])
+def test_a_command_word_of_the_card_runs_its_lifecycle_function(monkeypatch, word):
+    # The corner card runs these words. See buttonPlan in corner-card.swift.
+    calls = []
+    monkeypatch.setattr(punch.lifecycle, word, lambda: calls.append(word))
+    punch.command([word])
+    assert calls == [word]
 
 
 def test_an_open_starts_from_a_new_draft(ui):
