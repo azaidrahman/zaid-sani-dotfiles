@@ -1,14 +1,9 @@
+-- tailwindcss-colorizer-cmp was an nvim-cmp source, and blink.cmp does not use
+-- it. Its spec is in lua/zaid/plugins_archive/tailwindcss-colorizer-cmp.lua.
 return {
     {
-        "roobert/tailwindcss-colorizer-cmp.nvim",
-        config = function()
-            require("tailwindcss-colorizer-cmp").setup({
-                color_square_width = 2,
-            })
-        end,
-    },
-    {
         "NvChad/nvim-colorizer.lua",
+        ft = { "html", "css", "javascript", "typescript", "javascriptreact", "typescriptreact", "vue", "svelte" },
         dependencies = { "nvim-treesitter/nvim-treesitter" },
         config = function()
             require("colorizer").setup({
@@ -17,7 +12,7 @@ return {
                     RRGGBBAA = true,
                     tailwind = true,
                 },
-                filetypes = { "html", "css", "javascript", "typescript", "jsx", "tsx", "vue", "svelte" },
+                filetypes = { "html", "css", "javascript", "typescript", "javascriptreact", "typescriptreact", "vue", "svelte" },
             })
         end,
     },

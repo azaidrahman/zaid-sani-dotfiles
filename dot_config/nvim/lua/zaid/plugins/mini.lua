@@ -47,6 +47,12 @@ return {
 			silent = false,
 		},
 	},
+	-- Auto pairs (replaces nvim-autopairs)
+	{
+		"echasnovski/mini.pairs",
+		event = "InsertEnter",
+		opts = {},
+	},
 	-- Get rid of whitespace
 	{
 		"echasnovski/mini.trailspace",

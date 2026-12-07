@@ -37,7 +37,7 @@ vim.api.nvim_create_autocmd("BufReadPost", {
 })
 
 -- Terminal escape works in any :terminal, tmux or not (taught by tj)
-vim.keymap.set("t", "<esc><esc>", "<c-\\><c-n>")
+vim.keymap.set("t", "<esc><esc>", "<c-\\><c-n>", { desc = "Exit terminal mode" })
 
 -- Floating terminal (standalone only — tmux splits/popups own this inside tmux)
 require("zaid.core.env").when_standalone(function()
@@ -94,5 +94,5 @@ require("zaid.core.env").when_standalone(function()
     end
 
     vim.api.nvim_create_user_command("Terminalpop", pop_terminal, {})
-    vim.keymap.set({ "n", "t" }, "<space>tt", pop_terminal)
+    vim.keymap.set({ "n", "t" }, "<space>tt", pop_terminal, { desc = "Toggle floating terminal" })
 end)

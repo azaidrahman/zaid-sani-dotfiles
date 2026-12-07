@@ -66,6 +66,12 @@ return {
 						if vim.treesitter.query.get(lang, "indents") then
 							vim.bo[args.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
 						end
+						-- Fold with treesitter if the language has a folds.scm query.
+						-- Other buffers keep foldmethod=indent from core/options.lua.
+						if vim.treesitter.query.get(lang, "folds") then
+							vim.wo[0][0].foldmethod = "expr"
+							vim.wo[0][0].foldexpr = "v:lua.vim.treesitter.foldexpr()"
+						end
 					end
 				end,
 			})
