@@ -265,9 +265,9 @@ def test_a_failed_open_does_not_stop_the_session(monkeypatch):
     import punch
     assert _moodist_flow(monkeypatch, punch.MOODIST_OPEN, fail=True) == []
 
-def test_the_moodist_prompt_comes_before_the_timer(monkeypatch):
-    # The start waits for the Clock.app plist. A prompt after it comes
-    # when the user has already moved on.
+def test_the_moodist_prompt_comes_before_the_start(monkeypatch):
+    # The session runs from the start. A prompt after it takes time from
+    # the timebox.
     import punch
     from datetime import datetime
     calls = []
@@ -278,9 +278,9 @@ def test_the_moodist_prompt_comes_before_the_timer(monkeypatch):
     monkeypatch.setattr(punch, "ask_minutes", lambda *a: next(answers))
     monkeypatch.setattr(punch, "ask_start", lambda *a: next(answers))
     monkeypatch.setattr(punch, "offer_moodist", lambda: calls.append("moodist"))
-    monkeypatch.setattr(punch, "start_live", lambda *a: calls.append("timer"))
+    monkeypatch.setattr(punch, "start_live", lambda *a: calls.append("start"))
     punch.start_interactive()
-    assert calls == ["moodist", "timer"]
+    assert calls == ["moodist", "start"]
 
 
 def test_the_focus_reaches_the_live_start(monkeypatch):
@@ -319,221 +319,67 @@ def test_the_pill_toggle_is_the_option_for_the_open_session(monkeypatch, tmp_pat
     assert shown[0][-1] == punch.PILL_HIDE
 
 
-def test_a_pending_session_cannot_be_ended_from_the_prompt(monkeypatch, tmp_path):
-    # A second punch press during the start must not offer End & log,
-    # because the start writes the final state a moment later.
-    import punch
-    shown = []
-
-    def fake_choose(prompt, options, *a, **k):
-        shown.append(options)
-        return options[0]
-
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
-    monkeypatch.setattr(punch, "choose", fake_choose)
-    s = {"topic": "Go", "start": "2026-08-07T14:30:00", "minutes": 25,
-         "pending": True}
-    assert punch.ask_open_session(s) == "keep"
-    assert "End & log" not in shown[0] and "Discard" not in shown[0]
-    assert punch.PILL_HIDE in shown[0]
-
-
-def test_a_pending_session_is_left_alone_by_check(monkeypatch, tmp_path):
-    # The start writes a pending state before the timer shows up in the
-    # plist. A check() run in that window has no timer, and it must not
-    # cancel the session.
-    import json
-    import punch
-    state = tmp_path / "punch.json"
-    claim = tmp_path / "punch.ending.json"
-    state.write_text(json.dumps({"topic": "Go", "pending": True,
-                                 "planned_end": "2026-08-07T15:00:00"}))
-    monkeypatch.setattr(punch, "STATE", state)
-    monkeypatch.setattr(punch, "CLAIM", claim)
-    monkeypatch.setattr(punch, "finish",
-                        lambda *a: (_ for _ in ()).throw(AssertionError("finished")))
-    punch.check()
-    assert state.exists() and not claim.exists()
-    assert json.loads(state.read_text())["pending"] is True
-
-
 def test_the_pill_toggle_keeps_the_session_open(monkeypatch):
     import punch
     toggled = []
     monkeypatch.setattr(punch, "open_state",
-                        lambda: (punch.STATE, {"topic": "Go", "start": "2026-08-07T14:30:00",
-                                               "minutes": 25}))
+                        lambda: {"topic": "Go", "start": "2026-08-07T14:30:00",
+                                 "minutes": 25})
     monkeypatch.setattr(punch, "ask_open_session", lambda s: "pill")
     monkeypatch.setattr(punch, "toggle_pill", lambda: toggled.append(True))
     assert punch.reset() == "keep"
     assert toggled == [True]
 
 
-# --- a stale timer of the same length ---
+# --- the start and the close go through the lifecycle ---
 
-def _timer(id, minutes, state=3):
-    return {"id": id, "state": state, "duration": minutes * 60.0,
-            "title": "", "fired_date": None}
-
-
-def _names(calls):
-    """Return start or stop for each timer call, in order."""
-    return ["stop" if c.endswith("stop_timer.applescript")
-            else c.split("?name=")[1].split("&")[0] if "?name=" in c
-            else "other" for c in calls]
-
-
-START = "Start%20Study%20Timer"
-
-
-def test_a_running_timer_of_the_same_length_is_stale():
-    import punch
-    found = [_timer("A", 25), _timer("B", 50)]
-    assert punch.stale_timer(25, found)["id"] == "A"
-
-def test_a_timer_of_another_length_is_not_stale():
-    import punch
-    assert punch.stale_timer(25, [_timer("B", 50)]) is None
-
-def test_a_fired_timer_of_the_same_length_is_not_stale():
-    import punch
-    assert punch.stale_timer(25, [_timer("A", 25, state=1)]) is None
-
-
-def _timer_world(monkeypatch, loads):
-    """Fake Clock.app and Shortcuts. Return the shortcut calls in order.
-
-    `loads` is the list of timer lists that timers.load returns, one per
-    call. The last one repeats.
-    """
-    import punch
-    calls, loads = [], list(loads)
-    monkeypatch.setattr(punch.time, "sleep", lambda s: None)
-    monkeypatch.setattr(punch.timers, "load",
-                        lambda: loads.pop(0) if len(loads) > 1 else loads[0])
-    from types import SimpleNamespace
-
-    def fake_run(args, **k):
-        calls.append(args[1])
-        return SimpleNamespace(returncode=0, stdout="stopped\n", stderr="")
-
-    monkeypatch.setattr(punch.subprocess, "run", fake_run)
-    monkeypatch.setattr(punch, "START_TRIES", 2)
-    monkeypatch.setattr(punch, "STOP_TRIES", 2)
-    return calls
-
-
-def test_the_restart_stops_the_stale_timer_before_the_start(monkeypatch):
-    import punch
-    # Clock.app can give the restarted timer the same id, so the stopped
-    # timer must leave the snapshot before the start.
-    calls = _timer_world(monkeypatch, [
-        [_timer("A", 25)],            # stop: still running
-        [_timer("A", 25, state=1)],   # stop: gone
-        [_timer("A", 25, state=1)],   # snapshot
-        [_timer("A", 25)],            # start: back with the same id
-    ])
-    assert punch.restart_timer(25) == "A"
-    assert _names(calls) == ["stop", START]
-
-
-def test_a_restart_that_cannot_stop_the_timer_gives_no_id(monkeypatch):
-    import punch
-    calls = _timer_world(monkeypatch, [[_timer("A", 25)]])
-    assert punch.restart_timer(25) == ""
-    # It still tries the start, because the stop may be slow to show.
-    assert len(calls) == 2
-
-
-def _live_start(monkeypatch, tmp_path, loads, reset_choice=None):
-    """Run start_live with a fake Clock.app. Return the shortcut calls."""
+def test_a_live_start_shows_the_pill_and_opens_the_session(monkeypatch, tmp_path):
     import punch
     from datetime import datetime
-    calls = _timer_world(monkeypatch, loads)
-    monkeypatch.setattr(punch, "STATE", tmp_path / "punch.json")
-    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "pill")
-    monkeypatch.setattr(punch, "start_pill", lambda: None)
-    monkeypatch.setattr(punch, "notify", lambda text: None)
-    monkeypatch.setattr(punch, "choose", lambda *a, **k: reset_choice)
-    monkeypatch.setattr(punch.cal, "create_event", lambda *a: "UID")
-    punch.start_live("Go", 25, datetime.now())
-    return calls
+    opened, pill_started = [], []
+    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
+    monkeypatch.setattr(
+        punch.lifecycle, "open_session",
+        lambda topic, minutes, start_at, focus="": opened.append(
+            (topic, minutes, focus)))
+    monkeypatch.setattr(punch, "start_pill", lambda: pill_started.append(True))
+    punch.start_live("Work", 50, datetime.now(), "fix login")
+    assert opened == [("Work", 50, "fix login")] and pill_started == [True]
 
 
-def test_the_start_clears_a_stale_timer_first(monkeypatch, tmp_path):
-    import json
-    import punch
-    calls = _live_start(monkeypatch, tmp_path, [
-        [_timer("A", 25)],            # stale
-        [_timer("A", 25, state=1)],   # stopped
-        [_timer("A", 25, state=1)],   # snapshot
-        [_timer("A", 25)],            # started
-    ])
-    assert _names(calls) == ["stop", START]
-    assert json.loads(punch.STATE.read_text())["timer_id"] == "A"
-
-
-def test_a_start_with_no_stale_timer_only_starts(monkeypatch, tmp_path):
-    calls = _live_start(monkeypatch, tmp_path, [[], [], [_timer("A", 25)]])
-    assert _names(calls) == [START]
-
-
-def test_a_missing_timer_offers_a_reset_that_retries(monkeypatch, tmp_path):
-    import json
-    import punch
-    calls = _live_start(monkeypatch, tmp_path, [
-        [],                           # no stale timer
-        [],                           # snapshot
-        [], [],                       # start: nothing shows up
-        [_timer("A", 25)],            # reset: the stop sees it
-        [_timer("A", 25, state=1)],   # stopped
-        [_timer("A", 25, state=1)],   # snapshot
-        [_timer("A", 25)],            # started
-    ], reset_choice=punch.TIMER_RESET)
-    assert _names(calls) == [START, "stop",
-                             START]
-    assert json.loads(punch.STATE.read_text())["timer_id"] == "A"
-
-
-def test_a_refused_reset_fails_loudly_and_leaves_no_session(monkeypatch, tmp_path):
+def test_a_start_on_an_open_session_tells_the_user(monkeypatch, tmp_path):
     import punch
     import pytest
-    with pytest.raises(RuntimeError, match="same length"):
-        _live_start(monkeypatch, tmp_path, [[]], reset_choice=None)
-    assert not punch.STATE.exists()
-
-
-# --- the close stops the timer it owns ---
-
-def test_a_discard_stops_a_running_timer(monkeypatch, tmp_path):
-    import punch
-    state = tmp_path / "punch.json"
-    state.write_text("{}")
-    calls = _timer_world(monkeypatch, [[_timer("A", 25)]])
-    monkeypatch.setattr(punch, "notify", lambda text: None)
-    s = {"topic": "Go", "timer_id": "A", "start": "2026-08-07T14:30:00",
-         "minutes": 25, "planned_end": "2026-08-07T14:55:00"}
-    monkeypatch.setattr(punch, "open_state", lambda: (state, s))
-    monkeypatch.setattr(punch, "ask_open_session", lambda s: "discard")
-    assert punch.reset() == "discard"
-    assert _names(calls) == ["stop"]
-
-
-def test_a_fired_timer_is_left_alone(monkeypatch):
-    import punch
-    calls = _timer_world(monkeypatch, [[_timer("A", 25, state=1)]])
-    punch.stop_session_timer({"timer_id": "A"})
-    assert calls == []
-
-
-def test_a_cancel_stops_the_timer_before_the_session_is_saved(monkeypatch):
-    import punch
     from datetime import datetime
-    calls = _timer_world(monkeypatch, [[_timer("A", 25)]])
-    monkeypatch.setattr(punch, "notify", lambda text: None)
-    monkeypatch.setattr(punch.cal, "mark_cancelled", lambda *a: "ok")
-    monkeypatch.setattr(punch.sessions, "append", lambda row, path=None: None)
-    s = {"topic": "Go", "timer_id": "A", "event_uid": "U",
-         "start": "2026-08-07T14:30:00"}
-    punch.finish(s, "cancelled", datetime(2026, 8, 7, 14, 40), None)
-    assert _names(calls)[0] == "stop"
+
+    def refuse(*a, **k):
+        raise punch.lifecycle.SessionOpen("A session is already open.")
+
+    monkeypatch.setattr(punch, "PILL_FLAG", tmp_path / "punch-pill.hidden")
+    monkeypatch.setattr(punch.lifecycle, "open_session", refuse)
+    monkeypatch.setattr(punch, "start_pill", lambda: None)
+    with pytest.raises(SystemExit, match="already open"):
+        punch.start_live("Work", 50, datetime.now())
+
+
+def test_a_skipped_score_prompt_leaves_the_score_due(monkeypatch):
+    import punch
+    scored = []
+    monkeypatch.setattr(punch, "open_state", lambda: {"topic": "Go"})
+    monkeypatch.setattr(punch, "ask_distraction", lambda topic: None)
+    monkeypatch.setattr(punch.lifecycle, "score", scored.append)
+    punch.score_prompt()
+    assert scored == []
+
+
+def test_the_reset_prompt_ends_the_session_through_the_lifecycle(monkeypatch):
+    import punch
+    ended = []
+    monkeypatch.setattr(punch, "open_state",
+                        lambda: {"topic": "Go", "start": "2026-08-07T14:30:00",
+                                 "minutes": 25})
+    monkeypatch.setattr(punch, "ask_open_session", lambda s: "end")
+    monkeypatch.setattr(punch.lifecycle, "end", lambda: ended.append(True))
+    assert punch.reset() == "end" and ended == [True]
+
+

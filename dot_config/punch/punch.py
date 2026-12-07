@@ -2,9 +2,12 @@
 # requires-python = "==3.13.*"
 # dependencies = []
 # ///
-"""Start and end a punch session."""
+"""Start and end a punch session.
+
+This file holds the prompts and the commands. The lifecycle module opens
+and closes a session, and the keeper module keeps its time.
+"""
 import argparse
-import json
 import logging
 import subprocess
 import sys
@@ -13,31 +16,16 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import cal
-import outcome
+import keeper
+import lifecycle
+import mac_channel
 import sessions
 import punchtime
-import timers
+import state
 
 log = logging.getLogger("punch")
 
 LOG_PATH = Path.home() / ".local/state/punch.log"
-STATE = Path.home() / ".local/state/punch.json"
-# check() renames STATE to this while it ends the session. A crash during
-# the distraction dialog can leave the claim behind, so every reader looks
-# at both files.
-CLAIM = STATE.with_suffix(".ending.json")
-SHORTCUT = "Start Study Timer"
-# Shortcuts on the Mac has no Cancel Timer action, and the timer daemon
-# only talks to Apple's own apps. The stop script clicks Cancel in the
-# Timers tab of Clock.app, so Clock comes to the front for a moment.
-STOP_SCRIPT = Path(__file__).with_name("stop_timer.applescript")
-# Seconds that the start waits for the Clock.app plist, and that a stop
-# waits for the timer to leave it.
-START_TRIES = 20
-STOP_TRIES = 10
-# The options of the prompt after a start that found no new timer.
-TIMER_RESET = "Reset timer & retry"
-TIMER_GIVE_UP = "Give up"
 TOPICS = Path.home() / "vaults/Polaris/5-Workbook/Topics.md"
 PRESETS = ["25", "50", "60", "90"]
 
@@ -53,8 +41,8 @@ OTHER = "other…"
 # The HUD prints this token when the user holds control and presses r.
 RESYNC_KEY = "r=resync"
 
-# The distraction dialog closes itself after this many seconds, so a timer
-# that rings at an empty desk never blocks the next session.
+# The distraction dialog closes itself after this many seconds, so a
+# timebox that ends at an empty desk never blocks the next session.
 DIALOG_TIMEOUT = 180
 
 # The score a session takes when nobody answers the distraction dialog.
@@ -124,126 +112,13 @@ def advance(step: int, answer) -> int:
 
 
 def open_state():
-    """Return the path and the content of the open session, or None."""
-    for path in (STATE, CLAIM):
-        try:
-            return path, json.loads(path.read_text())
-        except FileNotFoundError:
-            continue
-    return None
+    """Return the open session, or None."""
+    with state.locked():
+        return state.load()
 
 
-def _run_shortcut(name: str, text: str = "") -> None:
-    url = f"shortcuts://run-shortcut?name={name.replace(' ', '%20')}"
-    if text:
-        url += f"&input=text&text={text}"
-    subprocess.run(["open", url], check=True)
-
-
-def _start_timer(minutes: int) -> None:
-    _run_shortcut(SHORTCUT, str(minutes))
-
-
-def _stop_timer() -> None:
-    """Cancel the running Clock.app timer through its window.
-
-    The script stops the one timer that runs. It takes no timer id, so
-    the caller checks that the running one is the right one.
-    """
-    r = subprocess.run(["osascript", str(STOP_SCRIPT)],
-                       capture_output=True, text=True, timeout=30)
-    if r.returncode != 0:
-        raise RuntimeError(f"the stop script failed: {r.stderr.strip()}")
-    if r.stdout.strip() != "stopped":
-        log.warning("the stop script found no running timer")
-
-
-def stale_timer(minutes: int, found: list[dict]):
-    """Return the active timer with the length of the new session, or None.
-
-    Clock.app keeps one timer per length. A start with the same length as a
-    timer that still runs does nothing, so that timer is stale: a session
-    that closed before its timer ended left it behind.
-    """
-    want = minutes * 60
-    return next((t for t in timers.active(found) if t["duration"] == want),
-                None)
-
-
-def _wait_for_timer(before: set, tries: int) -> str:
-    """Return the id of a timer that is active and not in `before`."""
-    for _ in range(tries):
-        time.sleep(1)
-        new = [t for t in timers.active(timers.load()) if t["id"] not in before]
-        if new:
-            return new[0]["id"]
-    return ""
-
-
-def _wait_until_stopped(timer_id: str, tries: int) -> bool:
-    for _ in range(tries):
-        time.sleep(1)
-        if all(t["id"] != timer_id for t in timers.active(timers.load())):
-            return True
-    return False
-
-
-def _stop_stale_timer(stale: dict) -> None:
-    """Stop a stale timer and wait until the plist shows it stopped.
-
-    The caller takes its snapshot after this, because Clock.app can give
-    the restarted timer the id of the stopped one.
-    """
-    log.warning("a stale %d min timer %s still runs; stopping it",
-                stale["duration"] // 60, stale["id"])
-    _stop_timer()
-    if not _wait_until_stopped(stale["id"], STOP_TRIES):
-        log.warning("the stale timer %s did not stop in time", stale["id"])
-
-
-def restart_timer(minutes: int) -> str:
-    """Stop the timer that blocks a start, then start a new one.
-
-    This is the reset of a start that found no new timer. Return the id
-    of the new timer, or an empty string.
-    """
-    stale = stale_timer(minutes, timers.load())
-    if stale is not None:
-        _stop_stale_timer(stale)
-    else:
-        log.warning("no stale %d min timer found; stopping the recent one",
-                    minutes)
-        _stop_timer()
-    before = {t["id"] for t in timers.active(timers.load())}
-    _start_timer(minutes)
-    return _wait_for_timer(before, START_TRIES)
-
-
-def ask_timer_reset(topic: str) -> bool:
-    """Ask whether to stop the blocking timer and start again.
-
-    The return key takes the reset, because the common cause is a timer
-    that a closed session left behind. Escape and a timeout give up.
-    """
-    prompt = f"{topic} — Clock.app started no timer"
-    return choose(prompt, [TIMER_RESET, TIMER_GIVE_UP]) == TIMER_RESET
-
-
-def stop_session_timer(s: dict) -> None:
-    """Stop the timer of a session that closes before its timer ends.
-
-    A timer that already fired is left alone. A failure is logged, because
-    the close must go on without the timer.
-    """
-    timer_id = s.get("timer_id", "")
-    if not timer_id:
-        return
-    try:
-        if any(t["id"] == timer_id for t in timers.active(timers.load())):
-            _stop_timer()
-            log.info("timer %s stopped", timer_id)
-    except Exception as e:
-        log.warning("failed to stop the timer %s: %s", timer_id, e)
+# The toast of the Mac channel also shows the messages of the prompts.
+notify = mac_channel.toast
 
 
 def _read_name(path):
@@ -369,75 +244,38 @@ def ask_start(minutes: int, step: str = ""):
 
 def start_live(topic: str, minutes: int, start_at: datetime,
                focus: str = "") -> None:
-    if open_state() is not None:
-        raise SystemExit("A session is already open. Run 'punch reset' first.")
+    """Open a live session and show its pill.
 
-    planned_end = start_at + timedelta(minutes=minutes)
-    kind, remaining = punchtime.classify(start_at, minutes, datetime.now())
+    The start waits for nothing. The started event shows the toast.
+    """
+    kind, _ = punchtime.classify(start_at, minutes, datetime.now())
     # The caller routes retro starts to log_retro, so this is a guard.
     if kind != "live":
         raise SystemExit("The timebox already ended. This is a retro session.")
-
-    # A timer of the same length that still runs blocks the start, so it
-    # goes first.
-    stale = stale_timer(remaining, timers.load())
-    if stale is not None:
-        _stop_stale_timer(stale)
-    before = {t["id"] for t in timers.active(timers.load())}
-    _start_timer(remaining)
-    log.info("timer requested: topic=%r minutes=%d start=%s",
-             topic, remaining, start_at.isoformat())
-
-    # The wait for the Clock.app plist and the Calendar event take seconds.
-    # A pending state file lets the pill show at once. check() skips a
-    # pending session, because it has no timer to judge yet.
-    session = {
-        "topic": topic,
-        "focus": focus,
-        "start": start_at.isoformat(),
-        "planned_end": planned_end.isoformat(),
-        "minutes": minutes,
-        "timer_id": "",
-        "event_uid": "",
-        "source": "live",
-    }
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps({**session, "pending": True}, indent=2))
+    try:
+        lifecycle.open_session(topic, minutes, start_at, focus)
+    except lifecycle.SessionOpen:
+        raise SystemExit("A session is already open. Run 'punch reset' first.")
     # A new session always shows its pill, even when the last one was hidden.
     PILL_FLAG.unlink(missing_ok=True)
     start_pill()
 
-    # The timer above is already running. Everything past this point can
-    # still fail, so a failure here must be loud — a silent one leaves the
-    # timer running with no session to log it.
-    try:
-        # Give the Shortcuts app time to write the plist.
-        timer_id = _wait_for_timer(before, START_TRIES)
-        if not timer_id and ask_timer_reset(topic):
-            timer_id = restart_timer(remaining)
-        if not timer_id:
-            raise RuntimeError(
-                "no new timer showed up in the Clock.app plist. A timer of "
-                "the same length may still run, or the shortcut "
-                f"'{SHORTCUT}' is missing on this machine.")
 
-        uid = cal.create_event(topic, start_at, planned_end)
-    except Exception as e:
-        # The pending state goes away, so the pill quits and no ghost
-        # session waits for a check() that can never end it.
-        STATE.unlink(missing_ok=True)
-        log.error("session tracking failed after the timer started: %s",
-                  e, exc_info=True)
-        notify(f"{topic} timer is running, but session logging failed — "
-               "see the log")
-        raise
+def log_retro(topic: str, minutes: int, start_at: datetime,
+              focus: str = "") -> None:
+    """Record a session that already ended. No keeper, no state file."""
+    end_at = start_at + timedelta(minutes=minutes)
+    conflict = punchtime.find_overlap(start_at, end_at,
+                                      day_notes(start_at.date()))
 
-    STATE.write_text(json.dumps({
-        **session, "timer_id": timer_id, "event_uid": uid,
-    }, indent=2))
-    log.info("session started: topic=%r minutes=%d timer_id=%s event_uid=%s",
-             topic, minutes, timer_id, uid)
-    notify(f"{topic} — timer running, ends {planned_end:%H:%M}")
+    score = ask_distraction(f"{topic} — {start_at:%H:%M}–{end_at:%H:%M} · retro")
+    lifecycle.log_retro(topic, minutes, start_at, focus, score)
+
+    if conflict:
+        # The completed event shows its own toast for 2.5 seconds. Wait it
+        # out, or the overlap warning lands under it and is never seen.
+        time.sleep(2.6)
+        notify(f"overlaps {conflict}")
 
 
 def start_pill() -> None:
@@ -470,30 +308,6 @@ def toggle_pill() -> None:
         PILL_FLAG.parent.mkdir(parents=True, exist_ok=True)
         PILL_FLAG.touch()
         log.info("pill hidden")
-
-
-def log_retro(topic: str, minutes: int, start_at: datetime,
-              focus: str = "") -> None:
-    """Record a session that already ended. No timer, no state file."""
-    end_at = start_at + timedelta(minutes=minutes)
-    conflict = punchtime.find_overlap(start_at, end_at,
-                                      day_notes(start_at.date()))
-
-    try:
-        cal.create_event(topic, start_at, end_at)
-    except Exception as e:
-        log.warning("calendar event failed for the retro session: %s", e)
-
-    score = ask_distraction(f"{topic} — {start_at:%H:%M}–{end_at:%H:%M} · retro")
-    s = {"topic": topic, "focus": focus, "start": start_at.isoformat(),
-         "source": "retro"}
-    finish(s, "completed", end_at, score)
-
-    if conflict:
-        # finish() shows its own toast for 2.5 seconds. Wait it out, or the
-        # overlap warning lands under it and is never seen.
-        time.sleep(2.6)
-        notify(f"overlaps {conflict}")
 
 
 def read_topics() -> list[str]:
@@ -773,8 +587,8 @@ def start_interactive() -> None:
     m = int(minutes)
     kind, _ = punchtime.classify(start_at, m, datetime.now())
     if kind == "live":
-        # Ask before the timer starts. The start waits for the Clock.app
-        # plist, so a prompt after it comes too late.
+        # Ask before the start. The session runs from the start, so a
+        # prompt after it takes time from the timebox.
         offer_moodist()
         start_live(topic, m, start_at, focus)
     else:
@@ -793,30 +607,6 @@ def offer_moodist() -> None:
         subprocess.run(["open", MOODIST_URL], check=True)
     except Exception as e:
         log.warning("failed to open Moodist: %s", e)
-
-
-def notify(text: str) -> None:
-    """Show a small overlay through the karabiner HUD binary.
-
-    Notification Center drops both the osascript and the Keyboard
-    Maestro notifications on this machine, so the HUD shows a toast
-    instead. Failures never block the session.
-    """
-    try:
-        subprocess.Popen([str(HUD), "toast", text],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception:
-        pass
-
-
-def idle_seconds() -> float:
-    """Return the seconds since the last key press or mouse move."""
-    out = subprocess.run(
-        ["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        if "HIDIdleTime" in line:
-            return int(line.split("=")[-1].strip()) / 1_000_000_000
-    return 0.0
 
 
 def parse_distraction(out: str):
@@ -900,57 +690,9 @@ def ask_open_session(s: dict) -> str:
     start_at = datetime.fromisoformat(s["start"])
     prompt = f"{s['topic']} is still open — {start_at:%H:%M}, {s['minutes']} min"
     pill = PILL_SHOW if PILL_FLAG.exists() else PILL_HIDE
-    if s.get("pending"):
-        # The start still runs and writes the final state in a moment. An
-        # end or a discard here would leave a ghost, so the pill toggle is
-        # the only action. Return is Keep, so a stray press does no harm.
-        prompt = f"{s['topic']} is starting — {s['minutes']} min"
-        choice = choose(prompt, ["Keep it", pill])
-    else:
-        choice = choose(prompt, ["End & log", "Keep it", "Discard", pill])
+    choice = choose(prompt, ["End & log", "Keep it", "Discard", pill])
     return {"End & log": "end", "Discard": "discard",
             PILL_HIDE: "pill", PILL_SHOW: "pill"}.get(choice, "keep")
-
-
-def finish(s: dict, status: str, end_at: datetime, distraction) -> None:
-    """Write the session row, close the calendar event, and tell the user.
-
-    Every failure is reported and then passed over. The state file is gone
-    by this point, so a failure here must not stop the rest of the work.
-    """
-    start_at = datetime.fromisoformat(s["start"])
-    row = sessions.build_row(s["topic"], start_at, end_at, status,
-                             distraction, s.get("source", "live"),
-                             s.get("focus", ""))
-
-    # Show the toast first. The Calendar and the CSV calls below wait on
-    # other apps, and the user should not wait with them.
-    hours = round((end_at - start_at).total_seconds() / 3600, 2)
-    notify(f"{s['topic']} {status} — {hours} h logged")
-
-    if status == "cancelled":
-        # A cancelled session leaves its timer running. That timer would
-        # block the next start of the same length, so it goes first.
-        stop_session_timer(s)
-
-    if status == "cancelled" and s.get("event_uid"):
-        marked = time.monotonic()
-        try:
-            result = cal.mark_cancelled(s["event_uid"], s["topic"])
-            if result == "missing":
-                log.warning("calendar event %s not found", s["event_uid"])
-        except Exception as e:
-            log.warning("mark_cancelled failed: %s", e)
-        log.info("calendar marked in %.1fs", time.monotonic() - marked)
-
-    saved = time.monotonic()
-    try:
-        sessions.append(row)
-    except Exception as e:
-        log.warning("failed to save session: %s", e)
-        notify(f"{s['topic']} not saved — see the punch log")
-    log.info("session %s: topic=%r hours=%s saved_in=%.1fs",
-             status, s["topic"], hours, time.monotonic() - saved)
 
 
 def reset() -> str:
@@ -959,97 +701,47 @@ def reset() -> str:
     Return end, discard, or keep. The state file is gone after end and
     after discard, so the caller can start a new session.
     """
-    found = open_state()
-    if found is None:
+    s = open_state()
+    if s is None:
         notify("No session is open.")
         return "keep"
 
-    path, s = found
+    if s.get("score_due"):
+        # The timebox ended. The only question left is the score.
+        score_prompt()
+        return "end" if open_state() is None else "keep"
+
     choice = ask_open_session(s)
     if choice == "keep":
         return "keep"
     if choice == "pill":
         toggle_pill()
         return "keep"
-
-    path.unlink()
     if choice == "discard":
-        # The timer would block the next start of the same length.
-        stop_session_timer(s)
-        log.info("session discarded: topic=%r", s["topic"])
-        notify(f"{s['topic']} discarded — nothing logged")
+        lifecycle.discard()
         return "discard"
-
-    planned_end = datetime.fromisoformat(s["planned_end"])
-    finish(s, "cancelled", min(datetime.now(), planned_end), None)
+    lifecycle.end()
     return "end"
 
 
-def check() -> None:
-    if not STATE.exists():
+def score_prompt() -> None:
+    """Ask for the score of a session whose timebox ended.
+
+    A skipped prompt leaves the score due. The keeper then gives the
+    default score when the wait ends.
+    """
+    s = open_state()
+    if s is None:
         return
-
-    # Atomically claim the session so a second check() run (e.g. launchd
-    # firing again while a distraction dialog is still open) skips it
-    # instead of opening a second dialog and writing a duplicate session.
-    claimed = CLAIM
-    try:
-        STATE.rename(claimed)
-    except FileNotFoundError:
-        return
-
-    try:
-        s = json.loads(claimed.read_text())
-        if s.get("pending"):
-            # The start still waits for the timer. Nothing to judge yet.
-            # The start may have written the final state while this claim
-            # stood, and that state must win over the pending one.
-            if STATE.exists():
-                claimed.unlink()
-            else:
-                claimed.rename(STATE)
-            return
-        planned_end = datetime.fromisoformat(s["planned_end"])
-        now = datetime.now()
-
-        timer = next((t for t in timers.load() if t["id"] == s["timer_id"]), None)
-        if timer is not None and timer["fired_date"] is not None:
-            # The plist holds an aware date. Compare in the local naive form.
-            timer = {**timer,
-                     "fired_date": timer["fired_date"].astimezone().replace(tzinfo=None)}
-
-        status, end_at = outcome.classify(timer, planned_end, now, idle_seconds())
-        if status == "running":
-            # Not actually done yet. Release the claim for the next run.
-            claimed.rename(STATE)
-            return
-
-        # The times here show where a slow end spends its seconds.
-        fired = timer["fired_date"] if timer else None
-        log.info("check: status=%s fired=%s wait_before_score=%.1fs",
-                 status, fired, (datetime.now() - fired).total_seconds()
-                 if fired else -1)
-        asked = time.monotonic()
-        distraction = ask_distraction(s["topic"]) if status == "completed" else None
-        log.info("check: score=%s answered_in=%.1fs",
-                 distraction, time.monotonic() - asked)
-    except Exception:
-        # Something failed mid-way, before any side effect ran. Put the
-        # state file back so the next minute's check() retries.
-        log.error("check failed, will retry next run", exc_info=True)
-        claimed.rename(STATE)
-        raise
-
-    # From here on, side effects begin. The claim must not go back to
-    # STATE, or a failure here would cause a retry and a duplicate session.
-    claimed.unlink()
-    finish(s, status, end_at, distraction)
+    score = ask_distraction(s["topic"])
+    if score is not None:
+        lifecycle.score(score)
 
 
 if __name__ == "__main__":
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=LOG_PATH, level=logging.INFO,
-                         format="%(asctime)s %(levelname)s %(message)s")
+                        format="%(asctime)s %(levelname)s %(message)s")
 
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -1057,14 +749,39 @@ if __name__ == "__main__":
     s.add_argument("--topic", required=True)
     s.add_argument("--minutes", type=int, required=True)
     sub.add_parser("start-interactive")
-    sub.add_parser("check")
     sub.add_parser("reset")
+    sub.add_parser("keep")
+    sub.add_parser("end")
+    sub.add_parser("discard")
+    s = sub.add_parser("score")
+    s.add_argument("n", type=int, choices=range(1, 11))
+    sub.add_parser("score-prompt")
+    s = sub.add_parser("cal-create")
+    s.add_argument("--topic", required=True)
+    s.add_argument("--start", required=True, type=datetime.fromisoformat)
+    s.add_argument("--end", required=True, type=datetime.fromisoformat)
+    s = sub.add_parser("cal-close")
+    s.add_argument("--start", required=True, type=datetime.fromisoformat)
+    s.add_argument("--end", required=True, type=datetime.fromisoformat)
+    s.add_argument("--suffix", default="")
     a = p.parse_args()
     if a.cmd == "start":
         start_live(a.topic, a.minutes, datetime.now())
     elif a.cmd == "start-interactive":
         start_interactive()
-    elif a.cmd == "check":
-        check()
     elif a.cmd == "reset":
         print(reset())
+    elif a.cmd == "keep":
+        keeper.run()
+    elif a.cmd == "end":
+        lifecycle.end()
+    elif a.cmd == "discard":
+        lifecycle.discard()
+    elif a.cmd == "score":
+        lifecycle.score(a.n)
+    elif a.cmd == "score-prompt":
+        score_prompt()
+    elif a.cmd == "cal-create":
+        cal.run_create(a.topic, a.start, a.end)
+    elif a.cmd == "cal-close":
+        cal.run_close(a.start, a.end, a.suffix)

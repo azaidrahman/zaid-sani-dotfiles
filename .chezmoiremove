@@ -1,6 +1,11 @@
 # Punch stores sessions in a CSV now. Its note module and tests are gone.
 .config/punch/note.py
 .config/punch/test_note.py
+# Punch keeps its own time now. The Clock.app code is in archive/punch.
+.config/punch/timers.py
+.config/punch/test_timers.py
+.config/punch/stop_timer.applescript
+.config/punch/test_outcome.py
 .local/bin/gcloud-prompt
 .local/bin/kube-context-prompt
 .config/zsh/functions/piv

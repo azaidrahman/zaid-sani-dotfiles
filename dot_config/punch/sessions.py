@@ -1,6 +1,6 @@
 """Keep each session as one row in the sessions CSV of the vault."""
 import csv
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 FILE = Path.home() / "vaults/Polaris/5-Workbook/sessions.csv"
@@ -10,19 +10,19 @@ FIELDS = ["date", "start", "end", "hours", "topic", "focus", "status",
 
 def build_row(topic: str, start: datetime, end: datetime,
               status: str, distraction, source: str = "live",
-              focus: str = "") -> dict:
+              focus: str = "", paused: timedelta = timedelta(0)) -> dict:
     """Return the row of one session.
 
     The focus is what the user meant to work on. It is empty when the user
     wrote none. A cancelled session has no distraction score. The note
     column is free text that the user may add later, so a live session
-    leaves it empty.
+    leaves it empty. The pauses of the session do not count as hours.
     """
     return {
         "date": f"{start:%Y-%m-%d}",
         "start": f"{start:%H:%M}",
         "end": f"{end:%H:%M}",
-        "hours": round((end - start).total_seconds() / 3600, 2),
+        "hours": round((end - start - paused).total_seconds() / 3600, 2),
         "topic": topic,
         "focus": focus,
         "status": status,
