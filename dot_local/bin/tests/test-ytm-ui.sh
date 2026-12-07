@@ -54,7 +54,7 @@ check "playing shows pause" "$(get play.image.src)" "pause.fill"
 check "liked" "$(get like.image.src) $(get like.contenttintcolour)" "heart.fill systemRedColor"
 check "repeat on" "$(get repeat.opacity)" "1"
 check "volume" "$(get vol.progress) $(get volnum.text)" "0.64 64"
-check "mini player shown" "$(get mini.text)" "Hide the mini player"
+check "mini player shown" "$(get mini.image.src) $(get mini.tooltip)" "pip.exit Hide the mini player (M)"
 check "album art file" "$(get art.image.src)" "$tmp/cache/abc_DEF-123.jpg"
 
 # Hyper+m hides the panel while the pulse runs, and opens it when the mark is old.
