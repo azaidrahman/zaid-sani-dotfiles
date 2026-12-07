@@ -45,6 +45,11 @@ rex.bind("ctrl+l", "navigate_right")
 rex.bind("ctrl+space>-", "font_zoom_out")
 rex.bind("ctrl+space>=", "font_reset")
 
+-- shift+cmd+r or prefix+$: rename the session. prefix+$ is the same key as in
+-- tmux. On a US layout, $ is shift+4. cmd+r is Refresh Sessions in the app.
+rex.bind("shift+cmd+r", "rename_session")
+rex.bind("ctrl+space>shift+4", "rename_session")
+
 -- prefix+u: the status center (usage.lua).
 rex.bind("ctrl+space>u", "status_center")
 
@@ -141,6 +146,13 @@ client_action({
   description = "Show or hide the sidebar, the same as cmd+e in Obsidian.",
   keywords = "sidebar toggle hide show",
 }, "client.sidebar.toggle")
+
+client_action({
+  name = "rename_session",
+  title = "Rename Session",
+  description = "Give a new name to the session that you see.",
+  keywords = "rename session name label title",
+}, "session.rename")
 
 client_action({
   name = "zoom_pane",

@@ -49,6 +49,7 @@ Usage: ytm <command>
   json                Show the track and the player state as one JSON object.
   thumb <file>        Save the album art of the current track to a file.
   tray                Open or close the player of the menu bar icon.
+  show                Open the main window of the app (the full player).
   mini [command]      Control the mini player on the second monitor:
                       toggle (the default), show, hide, or reset.
   restart             Stop YouTube Music and open it again. Use this when
@@ -188,6 +189,22 @@ tray() {
   osascript -e "tell application \"System Events\" to tell process \"${process_name}\" to click menu bar item 1 of menu bar 2" >/dev/null
 }
 
+# The app has no API call and no menu item to open its main window. "Minimize
+# to tray" hides the window, and a launch with "open" does not show it again.
+# The activate handler of the app makes a window only if no window exists.
+# A ytmd:// link always shows and focuses the main window before the app
+# handles the link. The app ignores a Last.fm callback without a token when no
+# Last.fm login is in progress. Thus this link only shows the window.
+# Send the link to the bundle ID, so that no other app that claims the ytmd
+# scheme gets it.
+show() {
+  if ! pgrep -qf "$app_pattern"; then
+    open -b "$bundle_id"
+    return
+  fi
+  open -b "$bundle_id" "ytmd://integrations/lastfm/callback"
+}
+
 # app_stopped SECONDS
 # Wait until the main process stops. Return 1 if it runs after SECONDS.
 app_stopped() {
@@ -298,6 +315,7 @@ case "${1:-}" in
     api GET /track/thumbnail >"$2"
     ;;
   tray) tray ;;
+  show) show ;;
   mini)
     # The LaunchAgent com.zaid.corner-card runs the card. This call only
     # sends a command to it.

@@ -112,7 +112,8 @@ jq -c --arg q "$query" --arg thumb "$thumb" --arg mini "$mini_hidden" '
         "dislike"; if $s.disliked then "disliked" else "dislike" end; "thumbs down"),
     row("Shuffle"; "Shuffle the queue"; "shuffle"; "shuffle"; "mix random"),
     row("Repeat"; "Change the repeat mode"; "repeat"; "repeat"; "loop"),
-    row("Open the player"; "Show the player of the menu bar icon"; "tray"; "player"; "tray window"),
+    row("Open the full player"; "Show the main window of the app"; "show"; "player"; "full main window app"),
+    row("Open the tray player"; "Show the player of the menu bar icon"; "tray"; "player"; "tray window"),
     (if $mini == "1" then
        row("Show the mini player"; "Show the album art on the second monitor"; "mini show"; "player"; "mini unhide")
      else

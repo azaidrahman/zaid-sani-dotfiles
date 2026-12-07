@@ -23,7 +23,14 @@ emulate -L zsh
 setopt local_options
 
 local aerospace_bin=/opt/homebrew/bin/aerospace
-local karabiner_cli="/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+# Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path
+# that exists. The old path is for an older Karabiner-Elements.
+local karabiner_cli
+for karabiner_cli in \
+	"/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli" \
+	"/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"; do
+	[[ -x $karabiner_cli ]] && break
+done
 local karabiner_json="$HOME/.config/karabiner/karabiner.json"
 local guest_profile=Guest
 local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
