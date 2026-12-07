@@ -69,7 +69,15 @@ BROWSER_NOTIFIER="${BROWSER_NOTIFIER:-/opt/homebrew/bin/terminal-notifier}"
 AEROSPACE_BIN="${AEROSPACE_BIN:-/opt/homebrew/bin/aerospace}"
 BROWSER_SHOTS="${BROWSER_SHOTS:-$HOME/Library/Caches/browser/shots}"
 export BROWSER_SHOTS
-KARABINER_CLI="${KARABINER_CLI:-/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli}"
+# Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path
+# that exists. The old path is for an older Karabiner-Elements.
+if [ -z "${KARABINER_CLI:-}" ]; then
+  for KARABINER_CLI in \
+    "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli" \
+    "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"; do
+    [ -x "$KARABINER_CLI" ] && break
+  done
+fi
 state_file="${XDG_STATE_HOME:-$HOME/.local/state}/browser/current"
 BROWSER_DRIVER_NAME=""
 # The time in seconds between two screenshots that the grid starts.
