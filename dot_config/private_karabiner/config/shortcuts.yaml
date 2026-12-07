@@ -25,7 +25,7 @@ l1:
   - c | claude | Claude quick
   - g | gemini | Gemini quick
   - x | codex | Codex quick
-  - w | punch | Start punch session (KM macro)
+  - w | punch | sh:~/.local/bin/punch-panel
   - 1 | pin-screen
   - 2 | capture-text
   - 3 | full-screen

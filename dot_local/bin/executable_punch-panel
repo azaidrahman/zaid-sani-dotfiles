@@ -1,0 +1,10 @@
+#!/bin/bash
+# Open the punch panel of Alfred.
+#
+# The panel shows the screen that fits the state: the start of a session,
+# the open session, or the score. The punch key of Karabiner runs this
+# command, and the keeper of punch runs it when a timebox ends.
+#
+# The Alfred workflow "Punch" (bundle ID com.zaid.punch) has the external
+# trigger "panel". The workflow is in the Alfred sync folder, not in chezmoi.
+exec /usr/bin/osascript -e 'tell application id "com.runningwithcrayons.Alfred" to run trigger "panel" in workflow "com.zaid.punch"'

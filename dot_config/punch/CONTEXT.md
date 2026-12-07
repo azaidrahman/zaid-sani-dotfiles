@@ -50,14 +50,19 @@ _Avoid_: state, result, outcome
 
 **Resync**:
 The job that brings the machine back to the chezmoi source. It clears
-the script state, so every chezmoi hook runs again. Step 1 offers it as
-a row. It is not a session, and it is not the `reset` of an open
-session.
+the script state, so every chezmoi hook runs again. Control+R on the
+topic screen of the panel starts it. It is not a session.
 _Avoid_: reset, sync, update, repair
 
+**Panel**:
+The Alfred UI window that shows every prompt: the start of a session, the
+open session, and the score. The punch key opens it on the screen that fits
+the state. The user never needs the mouse.
+_Avoid_: dialog, popup, overlay, prompt window
+
 **HUD**:
-The Swift program that shows every prompt. It reads one key press. The user
-never needs the mouse.
+The Swift program that shows the toast and the pill. It showed every prompt
+before the panel did.
 _Avoid_: dialog, popup, overlay, panel
 
 **Keeper**:
@@ -88,8 +93,8 @@ _Avoid_: notifier, plugin, handler, integration
 
 **Pill**:
 A small floating window. It shows the focus of the live session, or the
-topic, and the time left in the timebox. The user hides it or shows it from
-the punch shortcut while a session is open.
+topic, and the time left in the timebox. The user hides it or shows it with
+the H key of the panel while a session is open.
 _Avoid_: badge, widget, overlay, timer window
 
 ## Notes on the model

@@ -111,6 +111,7 @@
     [:!TSslash [:key-search]]
 
 ;; BEGIN SHORTCUT-DIRECT (auto-generated from config/shortcuts.yaml)
+    [:!Sw      "~/.local/bin/punch-panel" :shortcut-l1]   ;; l1+w → sh:~/.local/bin/punch-panel
     [:!Sk      :!Cf20              :shortcut-l1]   ;; l1+k → !Cf20
     [:!Sspacebar                 "~/.local/bin/ytm toggle" :shortcut-l1]   ;; l1+space → sh:~/.local/bin/ytm toggle
     [:!Sopen_bracket             "~/.local/bin/ytm prev" :shortcut-l1]   ;; l1+[ → sh:~/.local/bin/ytm prev

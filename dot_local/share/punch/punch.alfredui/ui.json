@@ -1,0 +1,31 @@
+{
+  "bundleid": "com.zaid.punch.ui",
+  "log": { "level": "warning", "internal": true, "path": "punch.log", "timestamp": true },
+  "pulse": { "src": "scripts/punch-ui", "args": "pulse", "interval": 1, "intervalmode": "delay", "now": true },
+  "window": {
+    "padding": 24,
+    "root": {
+      "id": "root",
+      "type": "view",
+      "layout": "inline",
+      "direction": "vertical",
+      "spacing": 12,
+      "events": [
+        { "triggers": "preload", "action": { "type": "script", "src": "scripts/punch-ui", "args": ["open"] } },
+        { "triggers": "launched", "action": { "type": "script", "src": "scripts/punch-ui", "args": ["focus"] } }
+      ],
+      "components": [
+        { "id": "title", "type": "label", "text": "PUNCH", "colour": "tertiaryLabelColor", "font": { "size": 11, "weight": "semibold" } },
+        { "id": "trail", "type": "label", "text": " ", "colour": "secondaryLabelColor", "linebreak": "truncatetail", "font": { "size": 13 } },
+        {
+          "id": "screen",
+          "type": "view",
+          "layout": "border",
+          "constraints": { "size": { "height": 270 } },
+          "components": []
+        },
+        { "id": "hint", "type": "label", "text": " ", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } }
+      ]
+    }
+  }
+}

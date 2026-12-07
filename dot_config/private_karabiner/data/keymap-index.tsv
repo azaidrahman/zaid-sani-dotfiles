@@ -74,7 +74,7 @@ l1	⇧⌥R	l	todoist	Todoist quick add · opt+F16 (via KM/Alfred)
 l1	⇧⌥R	c	claude	Claude quick · cmd+F13 (via KM/Alfred)
 l1	⇧⌥R	g	gemini	Gemini quick · cmd+opt+F13 (via KM/Alfred)
 l1	⇧⌥R	x	codex	Codex quick · ctrl+cmd+opt+F17 (via KM/Alfred)
-l1	⇧⌥R	w	punch	Start punch session (KM macro) · cmd+opt+F17 (via KM/Alfred)
+l1	⇧⌥R	w	punch	sh:~/.local/bin/punch-panel
 l1	⇧⌥R	1	pin-screen	cmd+F18 (via KM/Alfred)
 l1	⇧⌥R	2	capture-text	opt+F18 (via KM/Alfred)
 l1	⇧⌥R	3	full-screen	ctrl+cmd+F18 (via KM/Alfred)

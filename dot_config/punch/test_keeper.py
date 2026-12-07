@@ -30,7 +30,7 @@ def test_the_end_of_the_timebox_rings_then_takes_the_default_score(env):
     env.start("Work", 50, at(10, 0))
     assert env.tick(at(10, 50)) is True
     assert state.load()["score_due"] == at(10, 53).isoformat()
-    assert env.spawned[-1][0] == "score-prompt"
+    assert env.panels == ["Work"]
     assert env.tick(at(10, 53)) is False
     row = sessions.read()[-1]
     assert (row["status"], row["end"], row["distraction"]) == \

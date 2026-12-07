@@ -7,6 +7,7 @@ if the keeper stopped.
 """
 import fcntl
 import logging
+import subprocess
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,11 +24,22 @@ log = logging.getLogger("punch")
 LOCK = Path.home() / ".local/state/punch-keeper.lock"
 # The seconds between two checks.
 TICK = 5
+# The command that opens the panel of Alfred.
+PANEL = Path.home() / ".local/bin/punch-panel"
 
 
 def open_score(s: dict) -> None:
-    """Ask the user for the score of the session."""
-    lifecycle.spawn("score-prompt")
+    """Open the panel. It shows the score screen, because the score is due.
+
+    A panel that does not open is not a failure of the session: the toast
+    and the sound of the Mac channel tell the user, and the session takes
+    the default score when the wait ends.
+    """
+    try:
+        subprocess.Popen([str(PANEL)], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception as e:
+        log.warning("the panel did not open: %s", e)
 
 
 def _apply(s: dict, action: str, at: datetime, now: datetime) -> bool:

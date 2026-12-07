@@ -17,10 +17,10 @@ import state
 def env(tmp_path, monkeypatch):
     """Point each path at tmp_path, and record each side effect.
 
-    No process starts, no toast shows, and the idle time is the value
-    that the test sets.
+    No process starts, no toast shows, no panel opens, and the idle time
+    is the value that the test sets.
     """
-    e = SimpleNamespace(spawned=[], emitted=[], toasts=[],
+    e = SimpleNamespace(spawned=[], emitted=[], toasts=[], panels=[],
                         idle=1.0, display=False, display_reads=0)
     monkeypatch.setattr(state, "STATE", tmp_path / "punch.json")
     monkeypatch.setattr(state, "LOCK", tmp_path / "punch.lock")
@@ -32,6 +32,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(events, "emit",
                         lambda name, s, hours=None: e.emitted.append((name, hours)))
     monkeypatch.setattr(mac_channel, "toast", e.toasts.append)
+    monkeypatch.setattr(keeper, "open_score",
+                        lambda s: e.panels.append(s["topic"]))
     monkeypatch.setattr(activity, "idle_seconds", lambda: e.idle)
 
     def display_awake():
