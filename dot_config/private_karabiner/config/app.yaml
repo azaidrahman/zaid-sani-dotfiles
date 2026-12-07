@@ -41,4 +41,5 @@ app:
   - x | mixlet | Mixlet
   - 0 | claude | Claude
   - r | rex | sh:open -b com.superlogical.rex
-  - m | ytm | YouTube Music for Desktop
+  # "open -a" does not show the window when the app hides it in the tray.
+  - m | ytm | sh:$HOME/.local/bin/ytm show

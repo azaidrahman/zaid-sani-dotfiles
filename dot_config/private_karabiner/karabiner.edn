@@ -53,7 +53,7 @@
 
 ;; BEGIN HELP-TEXT (auto-generated from config/help-text.yaml)
  :tos {:show-app-help {:noti {:id "org.pqrs.notificaion_message_global_shortcut"
-                              :text "q:web(youtube), Q:win(youtube), w:WA, W:messages, e:obsidian, r:rex, t:ghostty, i:IINA, I:ino, o:todoist(app), p:gchat, \\:switch, s:slack, f:cal, F:alfred, g:iPhone, G:safari, j:jira, k:KM, l:gmail, L:gmail(work), x:mixlet, v:chrome, b:telegram, m:ytm, 0:claude, 1:web(work), 2:web(zaid), 3:web(study), 4:web(research), 9:todoist, `:web(none), ⇧1:win(work), ⇧2:win(zaid), ⇧3:win(study), ⇧4:win(research)"}}
+                              :text "q:web(youtube), Q:win(youtube), w:WA, W:messages, e:obsidian, r:rex, t:ghostty, i:IINA, I:ino, o:todoist(app), p:gchat, \\:switch, s:slack, f:cal, F:alfred, g:iPhone, G:safari, j:jira, k:KM, l:gmail, L:gmail(work), x:mixlet, v:chrome, b:telegram, 0:claude, 1:web(work), 2:web(zaid), 3:web(study), 4:web(research), 9:todoist, `:web(none), ⇧1:win(work), ⇧2:win(zaid), ⇧3:win(study), ⇧4:win(research)\nm:ytm"}}
        :clear-app-help {:noti {:id "org.pqrs.notificaion_message_global_shortcut"
                                :text ""}}
        :show-ws-help {:noti {:id "org.pqrs.notificaion_message_workspace"
@@ -163,7 +163,7 @@
     [:x [:open "Mixlet"]                  :app-launch]
     [:v [:open "Google Chrome"]           :app-launch]
     [:b [:open "Telegram"]                :app-launch]
-    [:m [:open "YouTube Music for Desktop"]:app-launch]
+    [:m "$HOME/.local/bin/ytm show"       :app-launch]
     [:0 [:open "Claude"]                  :app-launch]
     [:1 "$HOME/.local/bin/browser space Work":app-launch]
     [:2 "$HOME/.local/bin/browser space Zaid":app-launch]
