@@ -52,6 +52,7 @@
         { "shortcut": "=", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "vol-up"] } },
         { "shortcut": "l", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "like"] } },
         { "shortcut": "m", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "mini"] } },
+        { "shortcut": "o", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "show"] } },
         { "shortcut": "⌘f", "action": { "type": "json", "src": { "finish": { "args": "search" } } } }
       ],
       "components": [
@@ -157,7 +158,8 @@
                   "constraints": { "position": "centre" },
                   "components": [
                     { "id": "mini", "type": "template", "src": "tool", "params": { "text": "Show the mini player", "cmd": "mini" } },
-                    { "type": "template", "src": "tool", "params": { "text": "Open the player", "cmd": "tray" } },
+                    { "type": "template", "src": "tool", "params": { "text": "Open the full player", "cmd": "show" } },
+                    { "type": "template", "src": "tool", "params": { "text": "Open the tray player", "cmd": "tray" } },
                     {
                       "type": "button",
                       "text": "Restart the app",
@@ -179,7 +181,7 @@
         },
         {
           "type": "label",
-          "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume   L like   M mini player   ⌘F search   esc back",
+          "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume   L like   M mini player   O full player   ⌘F search   esc back",
           "colour": "secondaryLabelColor",
           "textalign": "centre",
           "font": { "size": 12 },
