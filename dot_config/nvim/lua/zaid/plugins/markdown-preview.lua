@@ -1,5 +1,7 @@
 return {
     "iamcco/markdown-preview.nvim",
+    -- render-markdown.nvim shows markdown in the buffer. Set true to preview in a browser.
+    enabled = false,
     cmd = { "MarkdownPreviewToggle", "MarkdownPreview", "MarkdownPreviewStop" },
     ft = { "markdown" },
     build = "cd app && yarn install",

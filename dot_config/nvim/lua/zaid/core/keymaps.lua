@@ -16,23 +16,26 @@ vim.keymap.set("n", "<C-u>", "<C-u>zz", { desc = "move up in buffer with cursor 
 vim.keymap.set("n", "n", "nzzzv", { desc = "Next search result (centered)" })
 vim.keymap.set("n", "N", "Nzzzv", { desc = "Prev search result (centered)" })
 
-vim.keymap.set("v", "<", "<gv", opts)
-vim.keymap.set("v", ">", ">gv", opts)
+vim.keymap.set("v", "<", "<gv", descopts("Indent left (keep selection)"))
+vim.keymap.set("v", ">", ">gv", descopts("Indent right (keep selection)"))
 
 vim.keymap.set("n", "<leader>bv","ggVG", descopts("Select all in buffer") )
 
-vim.keymap.set("n", "<leader>bd", "<cmd>BDelete this<CR>", descopts("[B]uffer [D]elete"))
-vim.keymap.set("n", "<leader>bo", "<cmd>BDelete other<CR>", descopts("[B]uffer [O]ther"))
-vim.keymap.set("n", "<leader>bn", "<cmd>BDelete nameless<CR>", descopts("[B]uffer [N]ameless"))
+-- snacks.bufdelete keeps the window layout when it deletes a buffer.
+vim.keymap.set("n", "<leader>bd", function() Snacks.bufdelete() end, descopts("[B]uffer [D]elete"))
+vim.keymap.set("n", "<leader>bo", function() Snacks.bufdelete.other() end, descopts("[B]uffer [O]ther"))
+vim.keymap.set("n", "<leader>bn", function()
+    Snacks.bufdelete({ filter = function(buf) return vim.api.nvim_buf_get_name(buf) == "" end })
+end, descopts("[B]uffer [N]ameless"))
 
-vim.keymap.set("n", "<leader>qq", ":q<CR>", opts)
-vim.keymap.set("n", "<leader>qc", ":q!<CR>", opts)
-vim.keymap.set("n", "<leader>qw", ":w<CR>", opts)
+vim.keymap.set("n", "<leader>qq", ":q<CR>", descopts("Quit window"))
+vim.keymap.set("n", "<leader>qc", ":q!<CR>", descopts("Quit window without saving"))
+vim.keymap.set("n", "<leader>qw", ":w<CR>", descopts("Write buffer"))
 
 vim.keymap.set("n", "<leader>pd", function() Snacks.dashboard() end, descopts("Open dashboard"))
 
 -- remember yanked
-vim.keymap.set("v", "p", '"_dp', opts)
+vim.keymap.set("v", "p", '"_dp', descopts("Paste over selection (keep register)"))
 
 -- Copies or Yank to system clipboard
 vim.keymap.set("n", "<leader>yy", [["+Y]], { desc = "Yank line to system clipboard" })
@@ -149,6 +152,6 @@ end, descopts("Close quickfix if open, else record macro"))
 
 vim.keymap.set("n","<leader>gn","<cmd>Neogit<cr>",descopts("Open neogit"))
 
-vim.keymap.set("n", "<leader>hm", "<cmd>Noice history<cr>", descopts("[H]istory of [M]essages (noice)"))
+vim.keymap.set("n", "<leader>hm", function() Snacks.notifier.show_history() end, descopts("[H]istory of [M]essages (notifications)"))
 
 

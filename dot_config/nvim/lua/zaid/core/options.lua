@@ -17,7 +17,19 @@ vim.opt.wrap = false
 
 vim.opt.laststatus = 3
 vim.opt.showmode = false -- lualine already shows the mode
-vim.opt.cmdheight = 0 -- noice owns cmdline + messages; reclaim the row
+vim.opt.cmdheight = 0 -- ui2 below draws the cmdline and messages; reclaim the row
+
+-- ui2 is the built-in message and cmdline UI of Neovim 0.12 (replaces noice).
+-- It is experimental. If it causes problems, remove this block and set
+-- cmdheight = 1.
+-- Messages go to a short-lived window in the corner. List output (:reg, :ls,
+-- :marks) goes to the pager so that it stays open. g< shows old messages.
+require("vim._core.ui2").enable({
+	msg = {
+		target = "msg",
+		targets = { list_cmd = "pager" },
+	},
+})
 
 vim.opt.swapfile = false
 vim.opt.backup = false
@@ -85,3 +97,13 @@ vim.filetype.add({
 })
 
 vim.opt.textwidth = 120
+
+-- Folding (replaces nvim-ufo). The treesitter FileType autocmd in
+-- plugins/treesitter.lua switches buffers with a parser to treesitter folds.
+-- All folds start open. foldtext="" shows the first line with its highlights.
+vim.opt.foldmethod = "indent"
+vim.opt.foldenable = true
+vim.opt.foldcolumn = "0"
+vim.opt.foldlevel = 99
+vim.opt.foldlevelstart = 99
+vim.opt.foldtext = ""

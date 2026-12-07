@@ -4,6 +4,33 @@ return {
 		"folke/snacks.nvim",
 		priority = 1000,
 		lazy = false,
+		init = function()
+			-- Rainbow colors for the indent scope. A colorscheme clears custom
+			-- groups, so set them again after each colorscheme change.
+			local function rainbow()
+				vim.api.nvim_set_hl(0, "RainbowRed", { fg = "#E06C75" })
+				vim.api.nvim_set_hl(0, "RainbowYellow", { fg = "#E5C07B" })
+				vim.api.nvim_set_hl(0, "RainbowBlue", { fg = "#61AFEF" })
+				vim.api.nvim_set_hl(0, "RainbowOrange", { fg = "#D19A66" })
+				vim.api.nvim_set_hl(0, "RainbowGreen", { fg = "#98C379" })
+				vim.api.nvim_set_hl(0, "RainbowViolet", { fg = "#C678DD" })
+				vim.api.nvim_set_hl(0, "RainbowCyan", { fg = "#56B6C2" })
+			end
+			rainbow()
+			vim.api.nvim_create_autocmd("ColorScheme", { callback = rainbow })
+		end,
+		config = function(_, opts)
+			require("snacks").setup(opts)
+			-- supermaven warns at each start that nvim-cmp is missing. blink.cmp
+			-- uses supermaven through blink-cmp-supermaven, so drop the warning.
+			local notify = Snacks.notifier.notify
+			Snacks.notifier.notify = function(msg, ...)
+				if type(msg) == "string" and msg:find("nvim-cmp is not available", 1, true) then
+					return
+				end
+				return notify(msg, ...)
+			end
+		end,
 		-- NOTE: Options
 		opts = {
 			styles = {
@@ -18,9 +45,30 @@ return {
 			input = {
 				enabled = true,
 			},
+			-- Replaces the notifications of noice. <leader>hm shows the history.
+			notifier = {
+				enabled = true,
+			},
 			quickfile = {
 				enabled = true,
 				exclude = { "latex" },
+			},
+			-- Replaces indent-blankline: plain guides, and a rainbow color for each
+			-- scope level.
+			indent = {
+				enabled = true,
+				animate = { enabled = false },
+				scope = {
+					hl = {
+						"RainbowRed",
+						"RainbowYellow",
+						"RainbowBlue",
+						"RainbowOrange",
+						"RainbowGreen",
+						"RainbowViolet",
+						"RainbowCyan",
+					},
+				},
 			},
 
 			-- HACK: read picker docs @ https://github.com/folke/snacks.nvim/blob/main/docs/picker.md
@@ -229,14 +277,7 @@ return {
 				end,
 				desc = "Fast Rename Current File",
 			},
-			-- Snacks Picker
-			{
-				"<leader>pf",
-				function()
-					require("snacks").picker.files()
-				end,
-				desc = "Find Files (Snacks Picker)",
-			},
+			-- Snacks Picker (fff.nvim owns file search: <leader>ff)
 			{
 				"<leader>pz",
 				function()
@@ -322,27 +363,5 @@ return {
 				desc = "Help Pages",
 			},
 		}),
-	},
-	-- NOTE: todo comments w/ snacks
-	{
-		"folke/todo-comments.nvim",
-		event = { "BufReadPre", "BufNewFile" },
-		optional = true,
-		keys = {
-			{
-				"<leader>pt",
-				function()
-					require("snacks").picker.todo_comments()
-				end,
-				desc = "Todo",
-			},
-			{
-				"<leader>pT",
-				function()
-					require("snacks").picker.todo_comments({ keywords = { "TODO", "FIX", "FIXME" } })
-				end,
-				desc = "Todo/Fix/Fixme",
-			},
-		},
 	},
 }
