@@ -41,7 +41,8 @@ ytm="${YTM_BIN:-$HOME/.local/bin/ytm}"
 cache="${YTM_UI_CACHE:-$HOME/Library/Caches/com.zaid.ytm}"
 # The same pattern as in ytm. Tests set YTM_APP_PATTERN to find a fake app.
 app_pattern="${YTM_APP_PATTERN:-YouTube Music for Desktop.app/Contents/MacOS/}"
-# ytm-mini keeps the hide state in its defaults. "1" means hidden.
+# corner-card keeps the hide state of the mini player in the defaults of
+# the old ytm-mini program. "1" means hidden.
 mini_domain="${YTM_MINI_DOMAIN:-com.zaid.ytm-mini}"
 mark="$cache/panel-open"
 

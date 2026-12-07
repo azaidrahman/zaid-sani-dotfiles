@@ -1,0 +1,23 @@
+#!/bin/bash
+# Link /Users/Shared/punch.alfredui to the panel of punch.
+#
+# Alfred syncs its workflows in iCloud, so all Macs read the same Alfred UI
+# path. The home directory is different on each Mac, and the Alfred UI object
+# needs an absolute path. Thus the workflow uses /Users/Shared/punch.alfredui,
+# and this link points it to ~/.local/share/punch/punch.alfredui on each Mac.
+{{ if eq .chezmoi.os "darwin" -}}
+set -euo pipefail
+
+TARGET="$HOME/.local/share/punch/punch.alfredui"
+LINK=/Users/Shared/punch.alfredui
+
+# If a real directory is at the link path, "ln -sfn" puts the link inside it.
+# Do not change a directory that this script did not make.
+if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  echo "link-punch-alfredui: $LINK is not a symlink, skipping"
+  exit 0
+fi
+
+ln -sfn "$TARGET" "$LINK"
+echo "link-punch-alfredui: $LINK -> $TARGET"
+{{ end -}}

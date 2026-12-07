@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  corner-card is a small card that stays on top of the other windows, in all
+  AeroSpace workspaces. It shows the open punch session above the mini player
+  for YouTube Music for Desktop. The card hides when it has nothing to show.
+  See ~/.config/karabiner/src/corner-card.swift.
+  The build-huds chezmoi script compiles the program.
+  run_onchange_after_load-corner-card.sh loads this agent.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.zaid.corner-card</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ .chezmoi.homeDir }}/.config/karabiner/scripts/corner-card</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>{{ .chezmoi.homeDir }}/Library/Logs/corner-card.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{ .chezmoi.homeDir }}/Library/Logs/corner-card.log</string>
+</dict>
+</plist>

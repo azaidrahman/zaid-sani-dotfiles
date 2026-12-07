@@ -25,12 +25,12 @@ Every session has one.
 _Avoid_: duration, length, budget
 
 **Live session**:
-A session that a Clock.app timer tracks while it runs. The timer proves that
-the session happened.
+A session that punch tracks while it runs. The keeper proves that the
+session happened.
 _Avoid_: real session, tracked session, active session
 
 **Retro session**:
-A session that the user records after it ended. No timer tracks it. The user
+A session that the user records after it ended. No keeper tracks it. The user
 asserts the times.
 _Avoid_: backfill, manual entry, past session
 
@@ -50,35 +50,85 @@ _Avoid_: state, result, outcome
 
 **Resync**:
 The job that brings the machine back to the chezmoi source. It clears
-the script state, so every chezmoi hook runs again. Step 1 offers it as
-a row. It is not a session, and it is not the `reset` of an open
-session.
+the script state, so every chezmoi hook runs again. Control+R on the
+topic screen of the panel starts it. It is not a session.
 _Avoid_: reset, sync, update, repair
 
+**Panel**:
+The Alfred UI window that shows every prompt: the start of a session, the
+open session, and the score. The punch key opens it on the screen that fits
+the state. The user never needs the mouse.
+_Avoid_: dialog, popup, overlay, prompt window
+
 **HUD**:
-The Swift program that shows every prompt. It reads one key press. The user
-never needs the mouse.
+The Swift program that shows the toast. It showed every prompt before the
+panel did, and it showed the pill before the card did.
 _Avoid_: dialog, popup, overlay, panel
 
-**Stale timer**:
-A Clock.app timer that still runs after its session closed. Clock.app keeps
-one timer per length, so a stale timer blocks the next start of the same
-length. The close stops its timer, and the start stops a stale timer before
-it starts a new one. The stop clicks Cancel in the window of Clock.app,
-because Shortcuts on the Mac has no action for it and the timer daemon only
-talks to Apple's own apps. Clock.app comes to the front for a moment.
-_Avoid_: ghost timer, orphan timer, leftover timer
+**Keeper**:
+The process that keeps the time of one open session. It checks the session at
+a short interval. It starts and ends a pause, it rings at the end of the
+timebox, and it closes a session that nobody scored. launchd starts a keeper
+again if the keeper stopped.
+_Avoid_: timer, daemon, watcher, checker
+
+**Pause**:
+A span of an open session in which the user was away. A pause starts after 5
+minutes with no input, and it ends at the next input. A pause does not count
+as work, and it moves the end of the timebox later. Time that the keeper did
+not see, for example a sleep, is also a pause.
+_Avoid_: break, idle time, gap, suspension
+
+**Event**:
+A message that punch sends when a session changes. The events are `started`,
+`paused`, `resumed`, `timebox_ended`, `completed`, `cancelled`, and
+`discarded`.
+_Avoid_: notification, signal, hook, message
+
+**Channel**:
+A program that receives each event and tells the user. A channel is an
+executable file in `~/.config/punch/channels/`. The `mac` channel shows a
+toast and plays a sound.
+_Avoid_: notifier, plugin, handler, integration
+
+**Card**:
+The small floating window in a corner of the second monitor. The Swift
+program `corner-card` shows it. The card has the punch section above the
+mini player for YouTube Music. A section shows only when it has content.
+While the user holds Option, each section shows its buttons.
+_Avoid_: widget, overlay, mini player, timer window
+
+**Punch section**:
+The part of the card that shows the open session: the focus of the session,
+or the topic, the end time, the time left in the timebox, and a bar. A pause
+is amber. After the end of the timebox, the section shows the time past the
+end. The user hides it or shows it with the H key of the panel while a
+session is open. A new session always shows it again.
+_Avoid_: badge, timer, punch widget
+
+**Red look**:
+The look of the card when no session is open: the text "No punch running"
+and a red outline. It shows only from Monday to Friday, from 08:00 to 17:00,
+and only when the Mac had input in the last 5 minutes. The H key does not
+hide it.
+_Avoid_: alarm, warning, nag
+
+**Off for today**:
+A button of the red look. It stops the red look until the next day. Punch
+keeps the date in `~/.local/state/punch-off-day`.
+_Avoid_: snooze, mute, dismiss
 
 **Pill**:
-A small floating window. It shows the focus of the live session, or the
-topic, and the time left in the timebox. The user hides it or shows it from
-the punch shortcut while a session is open.
+The small form of the punch section, for a Mac with one monitor. It shows
+on each side of the notch: the focus or the topic and the time left, or "No
+punch" in red.
 _Avoid_: badge, widget, overlay, timer window
 
 ## Notes on the model
 
-- The Clock.app timer is a way to track a live session. It is not the identity
-  of a session. The first design said the opposite. See ADR 0001.
+- Punch keeps the time of a live session itself. An earlier design used a
+  Clock.app timer. See ADR 0001 for why the timer was never the identity of a
+  session, and ADR 0004 for why the timer is gone.
 - A retro session is still a session. The `source` column keeps the data honest,
   so a report can leave retro sessions out of a completion rate.
 - Punch tracks focused work of any kind. Study and work are topics. The

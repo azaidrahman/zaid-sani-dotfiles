@@ -62,7 +62,8 @@ if [[ $id =~ ^[A-Za-z0-9_-]+$ ]]; then
   fi
 fi
 
-# ytm-mini keeps the hide state in its defaults. "1" means hidden.
+# corner-card keeps the hide state of the mini player in the defaults of
+# the old ytm-mini program. "1" means hidden.
 mini_hidden="$(defaults read com.zaid.ytm-mini hidden 2>/dev/null || echo 0)"
 
 jq -c --arg q "$query" --arg thumb "$thumb" --arg mini "$mini_hidden" '

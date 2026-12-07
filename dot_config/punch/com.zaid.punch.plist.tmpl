@@ -11,15 +11,13 @@
     <string>--managed-python</string>
     <string>--quiet</string>
     <string>{{ .chezmoi.homeDir }}/.config/punch/punch.py</string>
-    <string>check</string>
+    <string>keep</string>
   </array>
-  <!-- Clock.app rewrites this plist when a timer stops or is dismissed.
-       The watch makes the check run at once, instead of up to a minute
-       later. StartInterval stays as the fallback for the idle check. -->
-  <key>WatchPaths</key>
-  <array>
-    <string>{{ .chezmoi.homeDir }}/Library/Preferences/com.apple.mobiletimerd.plist</string>
-  </array>
+  <!-- This job is the keeper of the open session. With no open session,
+       or with a keeper that already runs, the command ends at once. A
+       start launches its own keeper, so this job is the guard: it starts
+       a keeper again after a crash or a restart. launchd does not start a
+       second copy of this job while one runs. -->
   <key>StartInterval</key><integer>60</integer>
   <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key>

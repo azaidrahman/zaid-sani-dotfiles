@@ -1,0 +1,23 @@
+#!/bin/bash
+# The script of the punch panel of Alfred.
+#
+# Alfred UI runs this script when the panel opens, one time each second
+# (the pulse), and for each key. The script prints one JSON action. The
+# logic is in ~/.config/punch/punch.py, in the command "ui".
+#
+# Usage:
+#   punch-ui open                    Show the screen that fits the state.
+#   punch-ui focus                   Show the screen again, to take the focus.
+#   punch-ui pulse                   Update the screen.
+#   punch-ui do <key> [<value>...]   Do one key of a screen.
+#
+# A key press must show its result at once. "uv run" takes a quarter of a
+# second to start, so this script runs the Python of uv directly. punch.py
+# uses only the standard library. If that Python is not there, uv runs it.
+punch="$HOME/.config/punch/punch.py"
+for py in "$HOME"/.local/share/uv/python/cpython-3.13*/bin/python3.13; do
+  if [[ -x $py ]]; then
+    exec "$py" "$punch" ui "$@"
+  fi
+done
+exec /opt/homebrew/bin/uv run --managed-python --quiet "$punch" ui "$@"

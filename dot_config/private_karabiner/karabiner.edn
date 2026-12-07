@@ -111,6 +111,7 @@
     [:!TSslash [:key-search]]
 
 ;; BEGIN SHORTCUT-DIRECT (auto-generated from config/shortcuts.yaml)
+    [:!Sw      "~/.local/bin/punch-panel" :shortcut-l1]   ;; l1+w → sh:~/.local/bin/punch-panel
     [:!Sk      :!Cf20              :shortcut-l1]   ;; l1+k → !Cf20
     [:!Sspacebar                 "~/.local/bin/ytm toggle" :shortcut-l1]   ;; l1+space → sh:~/.local/bin/ytm toggle
     [:!Sopen_bracket             "~/.local/bin/ytm prev" :shortcut-l1]   ;; l1+[ → sh:~/.local/bin/ytm prev
@@ -350,8 +351,8 @@
   ;; YouTube Music for Desktop (YTMDesktop2) stops its Local API when the main
   ;; window gets a close request. With "minimize to tray" on, the app only
   ;; hides the window and continues to play, but the API stays off until the
-  ;; app restarts. Then ytm, Alfred, and ytm-mini do not work. Command+H hides
-  ;; the app and sends no close request, so it keeps the API on.
+  ;; app restarts. Then ytm, Alfred, and the corner card do not work.
+  ;; Command+H hides the app and sends no close request, so it keeps the API on.
   {:des "YouTube Music: Command+W hides the app"
    :rules
    [:ytm

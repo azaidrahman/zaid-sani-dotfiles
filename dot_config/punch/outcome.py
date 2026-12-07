@@ -1,32 +1,63 @@
-"""Decide how a punch session ended."""
+"""Decide what the keeper does with the open session."""
 from datetime import datetime, timedelta
 
-# A fired date must fall near the planned end. Clock.app can hold old timers.
-FIRE_WINDOW = timedelta(minutes=5)
+# The user must be idle this long before the session pauses.
+IDLE_LIMIT = 300
+# A pause this long closes the session.
+PAUSE_LIMIT = 1800
+# The seconds that a finished timebox waits for its score.
+SCORE_WAIT = 180
+# The score of a session that nobody scored.
+DEFAULT_SCORE = 5
 
-# The machine must be idle this long before a running session is cancelled.
-IDLE_LIMIT = 600
+
+def _time(text):
+    return None if text is None else datetime.fromisoformat(text)
 
 
-def classify(timer, planned_end: datetime, now: datetime,
-             idle_seconds: float, idle_limit: int = IDLE_LIMIT):
-    """Return the state of the session and the time it ended.
+def decide(s: dict, now: datetime, idle: float, display_awake: bool):
+    """Return the action for the open session and the time it applies to.
 
-    The states are running, completed, and cancelled.
+    The actions are none, pause, resume, cancel, ring, and default_score.
+    The function reads the state and changes nothing. The first rule that
+    applies gives the action.
     """
-    # A timer that rang at the planned end proves the session ran. This
-    # comes first, because the user can leave the desk and still complete
-    # the session.
-    if timer is not None and timer["state"] < 2:
-        fired = timer.get("fired_date")
-        if fired is not None and abs(fired - planned_end) <= FIRE_WINDOW:
-            return "completed", fired
+    score_due = _time(s.get("score_due"))
+    if score_due is not None:
+        # The timebox ended. Only the score is left.
+        return ("default_score", now) if now >= score_due else ("none", now)
 
-    if timer is not None and timer["state"] >= 2 and idle_seconds < idle_limit:
-        return "running", now
+    paused_at = _time(s.get("paused_at"))
+    if paused_at is not None:
+        if (now - paused_at).total_seconds() >= PAUSE_LIMIT:
+            return "cancel", paused_at
+        # Input since the last check means that the user is back. The idle
+        # time is not compared with the start of the pause: the two come
+        # from different clocks. A long gap is a sleep, and the idle time
+        # after a sleep can be short with no input.
+        seen = _time(s.get("seen"))
+        gap = -1 if seen is None else (now - seen).total_seconds()
+        if 0 <= gap < IDLE_LIMIT and idle < gap:
+            return "resume", now
+        return "none", now
 
-    # An idle machine ended the session when the user left it. The end
-    # never goes past the planned end, or a state file that nobody read
-    # for a day logs a day of study.
-    end = now - timedelta(seconds=idle_seconds) if idle_seconds >= idle_limit else now
-    return "cancelled", min(end, planned_end)
+    # Time that the keeper did not see is not work: a sleep, a restart, or
+    # a keeper that stopped. A clock that went back gives a negative gap,
+    # and that is not a pause.
+    seen = _time(s.get("seen"))
+    if seen is not None and (now - seen).total_seconds() >= IDLE_LIMIT:
+        return "pause", seen
+
+    planned_end = datetime.fromisoformat(s["planned_end"])
+    if idle >= IDLE_LIMIT and not display_awake:
+        # The pause starts at the last input. It cannot start before the
+        # session or inside an earlier pause.
+        floor = [datetime.fromisoformat(s["start"])]
+        floor += [datetime.fromisoformat(p["to"]) for p in s.get("pauses", [])]
+        pause_start = max(now - timedelta(seconds=idle), *floor)
+        if pause_start < planned_end:
+            return "pause", pause_start
+
+    if now >= planned_end:
+        return "ring", planned_end
+    return "none", now

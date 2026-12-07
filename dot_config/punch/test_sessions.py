@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sessions import FIELDS, append, build_row, read
 
@@ -9,6 +9,12 @@ END = datetime(2026, 8, 7, 15, 30)
 def test_the_hours_come_from_the_real_times():
     row = build_row("Go", START, datetime(2026, 8, 7, 14, 42), "cancelled", None)
     assert row["hours"] == 0.2
+
+
+def test_the_pauses_do_not_count_as_hours():
+    row = build_row("Go", START, END, "completed", 3,
+                    paused=timedelta(minutes=12))
+    assert row["hours"] == 0.8 and row["end"] == "15:30"
 
 
 def test_a_cancelled_session_has_an_empty_distraction():
