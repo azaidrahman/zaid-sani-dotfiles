@@ -1,11 +1,13 @@
 import AppKit
 
-// The corner card: a small floating card for punch and for YouTube Music.
+// The corner card: a small floating card for punch, for the focus sound, and
+// for YouTube Music.
 //
-// The card has two sections. The punch section is above the music section.
-// A section shows only when it has content, and the card hides when no
-// section has content. The card grows up from its corner. Thus the music
-// section does not move when the punch section shows.
+// The card has three sections. From the top, they are the punch section, the
+// focus section, and the music section. A section shows only when it has
+// content, and the card hides when no section has content. The card grows up
+// from its corner. Thus the music section does not move when a section above
+// it shows.
 //
 // The punch section shows the open punch session: the focus or the topic,
 // the end time, the time that remains, and a bar. A pause is amber. After
@@ -18,6 +20,9 @@ import AppKit
 // The music section is the mini player for YouTube Music for Desktop
 // (YTMDesktop2). It shows the album art, the title, the artist, and the
 // position of the current track.
+//
+// The focus section shows the focus sound that the command "focus" plays:
+// the title, the mood, and the volume.
 //
 // When the pointer is on the card, the card becomes almost transparent, and
 // clicks go through it. Hold Option to make it solid again. Then each
@@ -52,19 +57,25 @@ import AppKit
 //   --idle <seconds>       The time since the last input.
 //   --off <date>           The date in the "off for today" file.
 //   --hidden               The hide flag of the punch section is set.
-// "snapshot" also takes --music (show a music section), --active (show the
-// buttons), and --pill (draw the pill, not the card).
+// "snapshot" also takes --music (show a music section), --focus (show a
+// focus section), --active (show the buttons), and --pill (draw the pill, not
+// the card).
 // "decide" prints one line with these fields, with a tab between them:
 // kind, title, detail, clock, progress, outline.
 // "presses" is also for tests. It tells which presses on the buttons of the
 // punch section count. See the struct Presses.
 // "buttons" is also for tests. It prints each button of one look as its word
 // and its command. See the function buttonPlan.
+// "focus <file>" is also for tests. It prints the title and the detail of the
+// focus sound in a state file, or "none".
 //
 // Punch data: the program reads ~/.local/state/punch.json one time each
 // second. It starts no other program to do that. punch.py writes the file.
 // The file ~/.local/state/punch-pill.hidden hides the session, and
 // ~/.local/state/punch-off-day holds the date of "off for today".
+//
+// Focus data: the program reads ~/.local/state/focus.json one time each
+// second. The command "focus" writes the file.
 //
 // Music data: the program reads the Local API at http://127.0.0.1:13091 one
 // time each second. If ${XDG_DATA_HOME:-~/.local/share}/ytm/token exists,
@@ -74,6 +85,7 @@ let home = NSHomeDirectory()
 let statePath = home + "/.local/state/punch.json"
 let sectionFlagPath = home + "/.local/state/punch-pill.hidden"
 let offDayPath = home + "/.local/state/punch-off-day"
+let focusPath = home + "/.local/state/focus.json"
 
 func fail(_ text: String) -> Never {
     FileHandle.standardError.write((text + "\n").data(using: .utf8)!)
@@ -212,6 +224,7 @@ func decide(session: Session?, now: Date, idle: Double, offDay: String?, hidden:
 struct TestOptions {
     var look = PunchLook()
     var music = false
+    var focus = false
     var active = false
     var pill = false
 }
@@ -243,6 +256,7 @@ func testOptions(_ words: [String]) -> TestOptions {
         case "--off": offDay = value()
         case "--hidden": hidden = true
         case "--music": out.music = true
+        case "--focus": out.focus = true
         case "--active": out.active = true
         case "--pill": out.pill = true
         default: fail("corner-card: unknown option \(words[i])")
@@ -315,7 +329,43 @@ func buttonPlan(_ kind: Kind) -> [(word: String, command: String)] {
     }
 }
 
+// MARK: - Focus: the sound and its look
+
+struct FocusSound {
+    var title: String
+    var mood: String
+    var paused: Bool
+    var volume: Int
+
+    var detail: String { paused ? "paused" : "\(mood) · \(volume)%" }
+}
+
+// The command "focus" replaces the state file in one step. The file holds
+// the process ID of the player. If that process does not run, the file is
+// old, and no sound plays.
+func readFocus(_ path: String) -> FocusSound? {
+    guard let data = FileManager.default.contents(atPath: path),
+          let d = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let title = d["title"] as? String,
+          let pid = (d["pid"] as? NSNumber)?.int32Value, pid > 0,
+          // Signal 0 only tests that the process exists.
+          kill(pid, 0) == 0
+    else { return nil }
+    return FocusSound(
+        title: title,
+        mood: d["mood"] as? String ?? "",
+        paused: d["paused"] as? Bool ?? false,
+        volume: (d["volume"] as? NSNumber)?.intValue ?? 0)
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
+
+// "focus" prints the sound of one state file.
+if args.first == "focus" {
+    guard args.count == 2 else { fail("usage: corner-card focus <file>") }
+    print(readFocus(args[1]).map { "\($0.title)\t\($0.detail)" } ?? "none")
+    exit(0)
+}
 
 // "buttons" prints the buttons of one kind of look.
 if args.first == "buttons" {
@@ -517,6 +567,7 @@ final class Button: NSButton {
 let width: CGFloat = 300
 let musicHeight: CGFloat = 300
 let punchHeight: CGFloat = 76
+let focusHeight: CGFloat = 52
 let margin: CGFloat = 12
 let inset: CGFloat = 14
 let innerWidth = width - 2 * inset
@@ -530,8 +581,8 @@ final class RootView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-// The root holds the two sections. Its round corners cut both sections.
-let root = RootView(frame: NSRect(x: 0, y: 0, width: width, height: musicHeight + punchHeight))
+// The root holds the sections. Its round corners cut each section.
+let root = RootView(frame: NSRect(x: 0, y: 0, width: width, height: musicHeight + focusHeight + punchHeight))
 root.wantsLayer = true
 root.layer?.cornerRadius = 14
 root.layer?.masksToBounds = true
@@ -672,7 +723,40 @@ punchControls.alphaValue = 0
 punchControls.isHidden = true
 punchView.addSubview(punchControls)
 
+// MARK: The focus section
+
+let focusView = NSView(frame: NSRect(x: 0, y: musicHeight, width: width, height: focusHeight))
+focusView.wantsLayer = true
+focusView.layer?.backgroundColor = NSColor(white: 0.16, alpha: 1).cgColor
+
+let focusDetailWidth: CGFloat = 92
+let focusIcon = NSImageView(frame: NSRect(x: inset, y: (focusHeight - 18) / 2, width: 18, height: 18))
+focusIcon.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "focus sound")
+focusIcon.contentTintColor = NSColor(white: 1, alpha: 0.7)
+let focusTitle = label(size: 13, weight: .semibold, alpha: 1)
+focusTitle.frame = NSRect(
+    x: inset + 26, y: (focusHeight - 18) / 2,
+    width: innerWidth - 26 - focusDetailWidth - 8, height: 18)
+let focusDetail = label(size: 12, weight: .regular, alpha: 0.7)
+focusDetail.alignment = .right
+focusDetail.frame = NSRect(
+    x: width - inset - focusDetailWidth, y: (focusHeight - 16) / 2,
+    width: focusDetailWidth, height: 16)
+focusView.addSubview(focusIcon)
+focusView.addSubview(focusTitle)
+focusView.addSubview(focusDetail)
+
+// The buttons of the focus section. They show only while Option is held.
+let focusControls = NSView(frame: focusView.bounds)
+focusControls.wantsLayer = true
+// The text of the section must not show through the buttons.
+focusControls.layer?.backgroundColor = NSColor(white: 0.07, alpha: 1).cgColor
+focusControls.alphaValue = 0
+focusControls.isHidden = true
+focusView.addSubview(focusControls)
+
 root.addSubview(musicView)
+root.addSubview(focusView)
 root.addSubview(punchView)
 
 // The red outline goes around the full card. It is the last subview, so it
@@ -697,7 +781,12 @@ func start(_ path: String, _ arguments: [String]) {
     p.arguments = arguments
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
-    p.terminationHandler = { _ in DispatchQueue.main.async { refreshPunch() } }
+    p.terminationHandler = { _ in
+        DispatchQueue.main.async {
+            refreshFocus()
+            refreshPunch()
+        }
+    }
     do {
         try p.run()
     } catch {
@@ -717,6 +806,41 @@ func punch(_ command: String) {
 // state: the start, the live screen, or the score.
 func openPanel() {
     start(home + "/.local/bin/punch-panel", [])
+}
+
+// The buttons of the focus section run the command "focus".
+func focusCommand(_ words: [String]) {
+    start(home + "/.local/bin/focus", words)
+}
+
+let focusToggle = Button(word: "Pause") { focusCommand(["toggle"]) }
+
+do {
+    let buttons = [
+        focusToggle,
+        Button(word: "Vol −") { focusCommand(["vol", "down"]) },
+        Button(word: "Vol +") { focusCommand(["vol", "up"]) },
+        Button(word: "Stop") { focusCommand(["stop"]) },
+    ]
+    let gap: CGFloat = 8
+    let each = (innerWidth - gap * CGFloat(buttons.count - 1)) / CGFloat(buttons.count)
+    for (i, b) in buttons.enumerated() {
+        b.frame = NSRect(
+            x: inset + CGFloat(i) * (each + gap), y: (focusHeight - 30) / 2,
+            width: each, height: 30)
+        focusControls.addSubview(b)
+    }
+}
+
+var focusSound: FocusSound?
+
+func renderFocus(_ sound: FocusSound?) {
+    focusSound = sound
+    guard let s = sound else { return }
+    focusTitle.stringValue = s.title
+    focusDetail.stringValue = s.detail
+    focusDetail.textColor = s.paused ? amber : NSColor(white: 1, alpha: 0.7)
+    focusToggle.setWord(s.paused ? "Play" : "Pause")
 }
 
 // The press rules of the buttons that show now. See Presses.
@@ -848,8 +972,11 @@ func savedOffset() -> NSPoint {
 
 // The sections that show now.
 var showsMusic = true
+var showsFocus = true
 var showsPunch = true
-var cardHeight: CGFloat { (showsMusic ? musicHeight : 0) + (showsPunch ? punchHeight : 0) }
+var cardHeight: CGFloat {
+    (showsMusic ? musicHeight : 0) + (showsFocus ? focusHeight : 0) + (showsPunch ? punchHeight : 0)
+}
 
 var placing = false
 
@@ -866,17 +993,22 @@ func place() {
     placing = false
 }
 
-// Show the sections that have content. The music section is at the bottom.
-func arrange(music: Bool, punch: Bool) {
+// Show the sections that have content. The music section is at the bottom,
+// and the punch section is at the top.
+func arrange(music: Bool, focus: Bool, punch: Bool) {
     showsMusic = music
+    showsFocus = focus
     showsPunch = punch
     let size = NSSize(width: width, height: max(cardHeight, 1))
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     root.setFrameSize(size)
     musicView.isHidden = !music
+    focusView.isHidden = !focus
     punchView.isHidden = !punch
-    punchView.setFrameOrigin(NSPoint(x: 0, y: music ? musicHeight : 0))
+    let focusY = music ? musicHeight : 0
+    focusView.setFrameOrigin(NSPoint(x: 0, y: focusY))
+    punchView.setFrameOrigin(NSPoint(x: 0, y: focusY + (focus ? focusHeight : 0)))
     outline.frame = NSRect(origin: .zero, size: size)
     CATransaction.commit()
 }
@@ -899,16 +1031,19 @@ func setLook(_ new: Look) {
     cardPanel.ignoresMouseEvents = new != .active
     if new == .active {
         controlGroup.isHidden = false
+        focusControls.isHidden = false
         punchControls.isHidden = false
     }
     NSAnimationContext.runAnimationGroup({ ctx in
         ctx.duration = 0.15
         cardPanel.animator().alphaValue = new == .peek ? peekAlpha : 1
         controlGroup.animator().alphaValue = new == .active ? 1 : 0
+        focusControls.animator().alphaValue = new == .active ? 1 : 0
         punchControls.animator().alphaValue = new == .active ? 1 : 0
     }, completionHandler: {
         if look != .active {
             controlGroup.isHidden = true
+            focusControls.isHidden = true
             punchControls.isHidden = true
         }
     })
@@ -1057,9 +1192,14 @@ if args.first == "snapshot" {
         musicView.layer?.backgroundColor = background.blended(
             withFraction: 0.35, of: NSColor(srgbRed: 0.66, green: 0.38, blue: 0.24, alpha: 1))?.cgColor
     }
-    arrange(music: options.music, punch: options.look.kind != .none)
+    if options.focus {
+        renderFocus(FocusSound(title: "The title of the sound", mood: "water", paused: false, volume: 40))
+    }
+    arrange(music: options.music, focus: options.focus, punch: options.look.kind != .none)
     cardPanel.setContentSize(root.frame.size)
     if options.active {
+        focusControls.isHidden = false
+        focusControls.alphaValue = 1
         controlGroup.isHidden = false
         controlGroup.alphaValue = 1
         punchControls.isHidden = false
@@ -1100,12 +1240,13 @@ var loadedID: String?
 // Show the card on two monitors, or the pill on one monitor.
 func updateVisibility() {
     let music = current != nil && !defaults.bool(forKey: "hidden")
+    let focus = focusSound != nil
     let punch = punchLook.kind != .none
     let twoMonitors = targetScreen() != nil
 
-    if twoMonitors && (music || punch) {
-        if music != showsMusic || punch != showsPunch || !cardPanel.isVisible {
-            arrange(music: music, punch: punch)
+    if twoMonitors && (music || focus || punch) {
+        if music != showsMusic || focus != showsFocus || punch != showsPunch || !cardPanel.isVisible {
+            arrange(music: music, focus: focus, punch: punch)
             place()
             cardPanel.invalidateShadow()
         }
@@ -1123,6 +1264,12 @@ func updateVisibility() {
     } else if pillPanel.isVisible {
         pillPanel.orderOut(nil)
     }
+}
+
+// Read the state file of the focus sound. This starts no program.
+func refreshFocus() {
+    renderFocus(readFocus(focusPath))
+    updateVisibility()
 }
 
 // Read the files of punch and show the session. This starts no program.
@@ -1261,11 +1408,13 @@ DistributedNotificationCenter.default().addObserver(
 Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in updateLook() }
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
     poll()
+    refreshFocus()
     refreshPunch()
 }
 // The card starts with no section. The first read shows what has content.
-arrange(music: false, punch: false)
+arrange(music: false, focus: false, punch: false)
 poll()
+refreshFocus()
 refreshPunch()
 note("the card runs")
 app.run()

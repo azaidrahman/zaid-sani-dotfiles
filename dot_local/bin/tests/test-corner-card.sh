@@ -4,7 +4,8 @@
 # The command "corner-card decide" prints how the punch section looks for a
 # state file, a time, and an idle time. It opens no window and reads no file
 # of the home directory. This script compiles the source and checks that
-# command. It does not test the drawing.
+# command. It also checks "corner-card focus", which prints the focus sound
+# of a state file. It does not test the drawing.
 #
 # Run: bash dot_local/bin/tests/test-corner-card.sh
 set -uo pipefail
@@ -131,6 +132,25 @@ buttons "a session that runs can pause" "End=end Pause=pause Discard=discard Ope
 buttons "a session in a pause can resume" "End=end Resume=resume Discard=discard Open=panel" paused
 buttons "a session past its end can get a score" "Score=panel Discard=discard" over
 buttons "no session can start one" "Start=panel Off for today=off-today" idle
+
+# The command "corner-card focus" prints the focus sound of a state file. The
+# process ID of this script is a process that runs.
+# sound <name> <want> <process ID> <paused>
+sound() {
+  local name="$1" want="$2" got
+  printf '{"title": "Rain", "mood": "water", "paused": %s, "volume": 40, "pid": %s}' "$4" "$3" >"$tmp/focus.json"
+  got="$("$tmp/corner-card" focus "$tmp/focus.json" | tr '\t' '|')"
+  if [[ $got == "$want" ]]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: got [$got], want [$want]"
+    fails=$((fails + 1))
+  fi
+}
+
+sound "a sound that plays shows the mood and the volume" "Rain|water · 40%" $$ false
+sound "a sound in a pause shows the pause" "Rain|paused" $$ true
+sound "a state file of a player that does not run shows no sound" "none" 999999 false
 
 if ((fails)); then
   echo "$fails failed"

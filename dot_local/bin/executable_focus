@@ -1,0 +1,259 @@
+#!/bin/bash
+# focus: play a focus sound with mpv.
+#
+# A focus sound is a long audio file, for example rain or a techno mix. The
+# sound plays in a loop, apart from YouTube Music. Thus it adds no entry to
+# the YouTube history, and Last.fm gets no scrobble.
+#
+# Usage:
+#   focus list            Show each sound: the key, the mood, and the title.
+#   focus play <word>     Play a sound. The word is a key or a mood. A mood
+#                         plays a random sound of that mood.
+#   focus toggle          Pause the sound, or continue it.
+#   focus stop            Stop the sound.
+#   focus vol <number>    Set the volume, from 0 to 100.
+#   focus vol up|down     Change the volume by 5.
+#   focus state           Print the state file.
+#   focus fetch           Download each sound that is not in the folder.
+#   focus serve           Share the folder with the tailnet.
+#
+# The sounds are files in ~/Music/Focus Sounds on aqua. "focus fetch" gets
+# them with yt-dlp. "focus serve" shares the folder with Tailscale Serve, at
+# the path /focus. Only the devices of the tailnet can read it.
+#
+# On a Mac that does not have the file, "focus play" plays the sound from
+# aqua, through the tailnet.
+#
+# To add a sound, add a line to the list in the function "tracks", then run
+# "focus fetch" on aqua.
+#
+# To remove all of this, do these steps:
+#   1. Run "focus stop", and on aqua run "tailscale serve reset".
+#   2. Delete the folder ~/Music/Focus Sounds on aqua.
+#   3. Remove this file and tests/test-focus.sh, and add .local/bin/focus to
+#      .chezmoiremove.
+#   4. Remove the line of mpv from the Brewfile.
+#   5. In corner-card.swift, remove each line that has the word "focus", and
+#      remove the "sound" checks from tests/test-corner-card.sh. This step
+#      is optional. With no state file, the card shows no focus section.
+#
+# The state file is ~/.local/state/focus.json. The corner card reads it and
+# shows the sound. The file holds the process ID of mpv. If that process
+# does not run, no sound plays.
+#
+# Environment:
+#   FOCUS_DIR     The folder of the sounds.
+#   FOCUS_URL     The address of the shared folder, with no slash at the end.
+#   FOCUS_HOST    The name of the Mac that shares the folder. Default: aqua.
+#   FOCUS_TRACKS  A file that replaces the list of the sounds, for tests.
+#   FOCUS_STATE   The state file.
+set -euo pipefail
+
+dir="${FOCUS_DIR:-$HOME/Music/Focus Sounds}"
+
+# The list of the sounds. Each line has four fields, with a tab between them:
+# the key, the mood, the video ID on YouTube, and the title. The key is also
+# the name of the file.
+tracks() {
+  if [ -n "${FOCUS_TRACKS:-}" ]; then
+    cat "$FOCUS_TRACKS"
+    return
+  fi
+  cat <<'EOF'
+ambient-techno	techno	mbKVcdBNKeo	Ambient Techno
+hypnotic-techno	techno	wCFkFHUKChI	Hypnotic Techno
+minimal-techno	techno	OVw9XRLn8VU	Minimal Techno
+berlin-minimal	techno	Raz47ZyHC8o	Berlin Minimal
+dark-melodic	techno	HvEv2DTKwa0	Dark Melodic Techno
+mountain-stream	water	16JeQug2sDA	Mountain Stream
+river	water	DNvH93sowoQ	River
+ocean-waves	water	2ZZ6EGLEM28	Ocean Waves
+rain-window	water	xBakrn-PY7I	Rain on a Window
+forest-stream	water	C5V-KsKNRMw	Forest Stream
+fireplace	fire	dIdkB9h2s7M	Fireplace
+cozy-fireplace	fire	yd69mmHxlfI	Cozy Fireplace
+campfire-night	fire	mQkccWa6qdw	Campfire at Night
+fire-rain	fire	EGo0bm33yD8	Fire and Rain
+coffee-shop	talk	rttpd20Jo84	Coffee Shop
+library	talk	wq93xHqASsc	Library
+library-live	talk	LeMMedMa384	Library (Live)
+jazz-cafe	talk	gYvpcFlKCg8	Jazz Cafe
+EOF
+}
+state="${FOCUS_STATE:-$HOME/.local/state/focus.json}"
+socket="${state%.json}-mpv.sock"
+# The DAC of aqua is loud, so the first volume is low.
+default_volume=40
+
+die() {
+  echo "focus: $*" >&2
+  exit 1
+}
+
+# Print one field of the state file, or nothing if the file has no such field.
+field() {
+  [ -f "$state" ] || return 0
+  jq -r --arg k "$1" '.[$k] // empty' "$state" 2>/dev/null || true
+}
+
+# The sound plays if the mpv process of the state file runs.
+alive() {
+  local pid
+  pid="$(field pid)"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+write_state() {
+  mkdir -p "$(dirname "$state")"
+  jq -n --arg key "$1" --arg title "$2" --arg mood "$3" \
+    --argjson paused "$4" --argjson volume "$5" --argjson pid "$6" \
+    '{key: $key, title: $title, mood: $mood, paused: $paused, volume: $volume, pid: $pid}' \
+    >"$state.tmp"
+  mv "$state.tmp" "$state"
+}
+
+# Change fields of the state file. The arguments are jq assignments.
+update_state() {
+  jq "$1" "$state" >"$state.tmp"
+  mv "$state.tmp" "$state"
+}
+
+# Send one command to mpv. nc stops 1 second after the last reply.
+send() {
+  printf '%s\n' "$1" | nc -U -w 1 "$socket" >/dev/null 2>&1 || true
+}
+
+stop() {
+  if alive; then
+    kill "$(field pid)" 2>/dev/null || true
+  fi
+  rm -f "$state" "$socket"
+}
+
+# Print the row of a key, or a random row of a mood.
+find_row() {
+  local row
+  row="$(tracks | awk -F'\t' -v w="$1" '$1 == w')"
+  if [ -z "$row" ]; then
+    row="$(tracks | awk -F'\t' -v w="$1" '$2 == w' | sort -R | head -1)"
+  fi
+  [ -n "$row" ] || die "no sound and no mood has the name \"$1\". Run \"focus list\"."
+  printf '%s\n' "$row"
+}
+
+# Print the file of a key, or nothing if the folder does not have it.
+local_file() {
+  local f
+  for f in "$dir/$1".*; do
+    case "$f" in
+      *.part | *.ytdl) continue ;;
+    esac
+    if [ -f "$f" ]; then
+      printf '%s\n' "$f"
+      return
+    fi
+  done
+}
+
+# The address of the shared folder. The name of the tailnet is not in this
+# file, because the repository is public. Tailscale gives the name.
+remote_base() {
+  if [ -n "${FOCUS_URL:-}" ]; then
+    printf '%s\n' "$FOCUS_URL"
+    return
+  fi
+  local suffix
+  suffix="$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty')"
+  [ -n "$suffix" ] || die "the folder has no such file, and Tailscale gave no tailnet name"
+  printf 'https://%s.%s/focus\n' "${FOCUS_HOST:-aqua}" "$suffix"
+}
+
+play() {
+  local row key mood title source volume
+  row="$(find_row "$1")"
+  IFS=$'\t' read -r key mood _ title <<<"$row"
+  source="$(local_file "$key")"
+  if [ -z "$source" ]; then
+    source="$(remote_base)/$key.m4a"
+  fi
+  command -v mpv >/dev/null 2>&1 || die "mpv is not installed. Run \"brew install mpv\"."
+  # Keep the volume of the last sound.
+  volume="$(field volume)"
+  volume="${volume:-$default_volume}"
+  stop
+  mkdir -p "$(dirname "$state")"
+  nohup mpv --no-video --no-terminal --really-quiet --loop-file=inf \
+    --volume="$volume" --volume-max=100 --input-ipc-server="$socket" \
+    -- "$source" >/dev/null 2>&1 &
+  write_state "$key" "$title" "$mood" false "$volume" "$!"
+  echo "focus: $title ($mood)"
+}
+
+toggle() {
+  alive || die "no sound plays"
+  if [ "$(field paused)" = "true" ]; then
+    send '{"command": ["set_property", "pause", false]}'
+    update_state '.paused = false'
+  else
+    send '{"command": ["set_property", "pause", true]}'
+    update_state '.paused = true'
+  fi
+}
+
+volume() {
+  alive || die "no sound plays"
+  local now new
+  now="$(field volume)"
+  now="${now:-$default_volume}"
+  case "${1:-}" in
+    up) new=$((now + 5)) ;;
+    down) new=$((now - 5)) ;;
+    '' | *[!0-9]*) die "the volume must be a number from 0 to 100, or up, or down" ;;
+    *) new="$1" ;;
+  esac
+  [ "$new" -gt 100 ] && new=100
+  [ "$new" -lt 0 ] && new=0
+  send "{\"command\": [\"set_property\", \"volume\", $new]}"
+  update_state ".volume = $new"
+  echo "focus: volume $new"
+}
+
+# Download the audio of each sound that the folder does not have.
+fetch() {
+  command -v yt-dlp >/dev/null 2>&1 || die "yt-dlp is not installed"
+  mkdir -p "$dir"
+  local key mood id title failed=0
+  while IFS=$'\t' read -r key mood id title; do
+    if [ -n "$(local_file "$key")" ]; then
+      echo "focus: have $key"
+      continue
+    fi
+    echo "focus: get $key ($title)"
+    # The m4a format needs no conversion, and each player can read it.
+    yt-dlp --quiet --no-warnings --no-playlist \
+      --format 'bestaudio[ext=m4a]/bestaudio' --extract-audio --audio-format m4a \
+      --output "$dir/$key.%(ext)s" -- "https://music.youtube.com/watch?v=$id" </dev/null \
+      || { echo "focus: failed to get $key" >&2; failed=1; }
+  done < <(tracks)
+  return "$failed"
+}
+
+serve() {
+  [ -d "$dir" ] || die "the folder $dir does not exist. Run \"focus fetch\" first."
+  tailscale serve --bg --set-path /focus "$dir"
+}
+
+case "${1:-}" in
+  list) tracks | awk -F'\t' '{ printf "%-16s %-7s %s\n", $1, $2, $4 }' ;;
+  play)
+    [ $# -eq 2 ] || die "usage: focus play <key|mood>"
+    play "$2"
+    ;;
+  toggle) toggle ;;
+  stop) stop ;;
+  vol) volume "${2:-}" ;;
+  state) alive && cat "$state" || echo '{}' ;;
+  fetch) fetch ;;
+  serve) serve ;;
+  *) die "usage: focus list|play <key|mood>|toggle|stop|vol <0-100|up|down>|state|fetch|serve" ;;
+esac
