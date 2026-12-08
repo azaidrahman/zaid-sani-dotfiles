@@ -109,6 +109,11 @@
                     },
                     {
                         "type": "command",
+                        "command": "bash ~/.claude/hooks/rex-tab-title.sh",
+                        "timeout": 10
+                    },
+                    {
+                        "type": "command",
                         "command": "bash ~/.claude/hooks/lesson-log.sh",
                         "timeout": 30
                     }
