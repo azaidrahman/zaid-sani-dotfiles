@@ -77,6 +77,9 @@ a /rename name wins over the generated title|custom|my name|my name
 a name from a person stays|rename|by hand|by hand
 a name from a person stays after a new title|ai|third title|by hand
 a cleared name takes the title again|rename| |my name
+a title that starts with a hyphen is not an option|custom|--help me|--help me
 EOF
+
+check "the state file is private" "600" "$(stat -f '%Lp' "$TMP/xdg/rex-tab-title/"* 2>/dev/null)"
 
 exit "$fail"

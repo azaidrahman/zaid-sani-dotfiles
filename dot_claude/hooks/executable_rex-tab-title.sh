@@ -56,8 +56,10 @@ if [ "$label" != "Window ${window: -8}" ] && [ "$label" != "$last" ]; then
 	exit 0 # A person named the tab.
 fi
 
-r window rename -s "$REX_SESSION" "$window" "$title" >/dev/null || exit 0
-mkdir -p "$STATE_DIR" 2>/dev/null && printf '%s' "$title" >"$state"
+# "--" stops the parse of options, so a title that starts with "-" is a label.
+r window rename -s "$REX_SESSION" "$window" -- "$title" >/dev/null || exit 0
+# The titles tell what the conversations are about, so only you can read them.
+(umask 077 && mkdir -p "$STATE_DIR" && printf '%s' "$title" >"$state") 2>/dev/null
 
 # Remove the records of windows that closed long ago.
 find "$STATE_DIR" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null || true
