@@ -1,0 +1,137 @@
+#!/bin/bash
+# aerospace-monitor-watch: remember the workspace that each monitor shows, and
+# show it again after you connect the monitors again.
+#
+# AeroSpace forgets the visible workspace of each monitor when the set of
+# monitors changes. It keeps that memory by the screen position of each
+# monitor. When the main display goes away, macOS moves all positions, and
+# the memory no longer matches. AeroSpace also ignores that memory for a
+# workspace in [workspace-to-monitor-force-assignment]. It then shows the
+# workspace with the lowest number on each monitor.
+#
+# This watcher keeps one snapshot for each monitor setup. A setup is the
+# sorted list of the monitor names. The watcher removes the " (N)" suffix
+# that macOS adds when two monitors have the same name, because that suffix
+# can change. When the setup changes, the watcher waits until the setup is
+# stable. Then it shows the workspaces from the snapshot of that setup.
+#
+# Each setup has its own snapshot. Thus a temporary setup cannot change the
+# snapshot of the full setup. For example, when you connect two monitors one
+# at a time, the setup with one monitor has a different snapshot.
+#
+# A LaunchAgent starts this watcher (com.zaid.aerospace-monitor-watch). The
+# log is ~/Library/Logs/aerospace-monitor-watch.log.
+#
+# Test: bash dot_local/bin/tests/test-aerospace-monitor-watch.sh
+set -uo pipefail
+
+AEROSPACE=${AEROSPACE:-aerospace}
+STATE_DIR=${AEROSPACE_MONITOR_WATCH_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/aerospace-monitor-watch}
+# The time between two reads of the AeroSpace state, in seconds.
+POLL_SECONDS=${POLL_SECONDS:-1}
+# The number of reads with the same setup before the watcher shows the
+# workspaces again. Connecting a monitor makes AeroSpace move workspaces for
+# a short time.
+SETTLE_POLLS=${SETTLE_POLLS:-3}
+# A longer time between two reads means that the Mac was asleep. The setup
+# can change during sleep, so the watcher shows the workspaces again.
+SLEEP_GAP_SECONDS=${SLEEP_GAP_SECONDS:-30}
+
+last_key=""
+last_saved=""
+stable_polls=0
+restore_pending=1
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >&2; }
+
+# Print one line for each monitor: "<monitor-id>|<monitor-name>|<workspace>|
+# <is-focused>". The monitor id is the position from left to right.
+read_state() {
+  "$AEROSPACE" list-workspaces --monitor all --visible \
+    --format '%{monitor-id}|%{monitor-name}|%{workspace}|%{workspace-is-focused}' 2>/dev/null
+}
+
+# Read the state on stdin. Print the key of the monitor setup.
+setup_key() {
+  cut -d'|' -f2 | sed -E 's/ \([0-9]+\)$//' | sort | paste -sd, -
+}
+
+snapshot_file() {
+  printf '%s/%s' "$STATE_DIR" "$(printf '%s' "$1" | shasum | cut -c1-16)"
+}
+
+# save <key> <view>: write the view to the snapshot of the setup. The view
+# has one line for each monitor: "<monitor-id>|<workspace>|<is-focused>".
+save() {
+  local file
+  [[ $2 == "$last_saved" ]] && return 0
+  file=$(snapshot_file "$1")
+  mkdir -p "$STATE_DIR"
+  printf '%s\n' "$2" >"$file.tmp" && mv "$file.tmp" "$file"
+  last_saved=$2
+}
+
+# restore <key> <view>: show the workspaces from the snapshot of the setup.
+# Show the focused workspace last, so that it keeps the focus.
+restore() {
+  local file saved id ws focused focus_id="" focus_ws=""
+  file=$(snapshot_file "$1")
+  [[ -f $file ]] || return 0
+  saved=$(<"$file")
+  [[ $saved == "$2" ]] && return 0
+  log "show the workspaces of [$1] again: $(tr '\n' ' ' <<<"$saved")"
+  while IFS='|' read -r id ws focused; do
+    if [[ $focused == true ]]; then
+      focus_id=$id focus_ws=$ws
+      continue
+    fi
+    "$AEROSPACE" focus-monitor "$id" && "$AEROSPACE" workspace "$ws"
+  done <<<"$saved"
+  if [[ -n $focus_ws ]]; then
+    "$AEROSPACE" focus-monitor "$focus_id" && "$AEROSPACE" workspace "$focus_ws"
+  fi
+}
+
+# Read the state one time. Save it, or show the saved workspaces again.
+tick() {
+  local state key view
+  state=$(read_state) || return 0 # AeroSpace does not run.
+  [[ -n $state ]] || return 0
+  key=$(setup_key <<<"$state")
+  view=$(cut -d'|' -f1,3,4 <<<"$state")
+
+  if [[ $key != "$last_key" ]]; then
+    log "the monitor setup changed: [${last_key:-none}] -> [$key]"
+    last_key=$key last_saved="" stable_polls=0 restore_pending=1
+    return 0
+  fi
+  if ((restore_pending)); then
+    stable_polls=$((stable_polls + 1))
+    ((stable_polls >= SETTLE_POLLS)) || return 0
+    restore_pending=0
+    restore "$key" "$view"
+    # Save on the next read, from the state that AeroSpace then shows.
+    return 0
+  fi
+  save "$key" "$view"
+}
+
+main() {
+  local before now
+  log "start"
+  before=$(date +%s)
+  while :; do
+    tick
+    sleep "$POLL_SECONDS"
+    now=$(date +%s)
+    if ((now - before > SLEEP_GAP_SECONDS)); then
+      log "the Mac was asleep"
+      stable_polls=0 restore_pending=1
+    fi
+    before=$now
+  done
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  main "$@"
+fi
