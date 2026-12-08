@@ -169,8 +169,13 @@ remote_base() {
     printf '%s\n' "$FOCUS_URL"
     return
   fi
-  local suffix
-  suffix="$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty')"
+  # A Mac can have an old "tailscale" command that does not start. Thus try
+  # each "tailscale" command on the PATH until one gives the name.
+  local bin suffix=""
+  while IFS= read -r bin; do
+    suffix="$("$bin" status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' 2>/dev/null)" || true
+    [ -z "$suffix" ] || break
+  done < <(type -ap tailscale)
   [ -n "$suffix" ] || die "the folder has no such file, and Tailscale gave no tailnet name"
   printf 'https://%s.%s/focus\n' "${FOCUS_HOST:-aqua}" "$suffix"
 }

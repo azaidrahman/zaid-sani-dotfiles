@@ -103,7 +103,12 @@ check "vol has a limit of 100" "$(state .volume)" "100"
 # A mood plays a sound of that mood. The new sound keeps the volume.
 first_pid="$(state .pid)"
 rm "$tmp/sounds/fire-one.m4a"
-play fire
+# The first "tailscale" command on the PATH does not start. The second one
+# gives the name of the tailnet.
+mkdir "$tmp/old"
+printf '#!/bin/sh\n/no/such/app/tailscale "$@"\n' >"$tmp/old/tailscale"
+chmod +x "$tmp/old/tailscale"
+PATH="$tmp/old:$PATH" play fire
 check "a mood plays a sound of the mood" "$(state .key)" "fire-one"
 check "a sound that is not local comes from the tailnet" \
   "$(last | grep -c -- "-- https://aqua.example.ts.net/focus/fire-one.m4a")" "1"
