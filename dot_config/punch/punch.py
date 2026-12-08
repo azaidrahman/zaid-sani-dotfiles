@@ -35,10 +35,9 @@ TOPICS = Path.home() / "vaults/Polaris/5-Workbook/Topics.md"
 # The resync runs as its own process, because it takes minutes.
 RESYNC_SCRIPT = Path(__file__).with_name("resync.py")
 
-# A live session can open the Moodist ambient sound page. The page cannot
-# start the sound itself, because the browser blocks audio that no click
-# starts. The user presses play or shuffle on the page.
-MOODIST_URL = "https://moodist.mvze.net/"
+# A live session can start a focus sound. This command lists the sounds and
+# plays one of them. The sound plays apart from YouTube Music.
+SOUND_COMMAND = Path.home() / ".local/bin/ytm-focus"
 
 # The card program (corner-card) shows the open session: in the punch
 # section of the card, or in the notch pill when one monitor is connected.
@@ -172,12 +171,28 @@ def start_resync() -> None:
         notify("resync failed to start")
 
 
-def open_moodist() -> None:
-    """Open the Moodist page. A failure is logged, and the session starts."""
+def read_sounds() -> list:
+    """Return the focus sounds: (key, mood, title) for each one.
+
+    A failure is logged and gives no sounds. Then the panel offers no sound.
+    """
     try:
-        subprocess.run(["open", MOODIST_URL], check=True)
+        out = subprocess.run([SOUND_COMMAND, "list", "--tsv"], check=True,
+                             capture_output=True, text=True, timeout=5).stdout
     except Exception as e:
-        log.warning("failed to open Moodist: %s", e)
+        log.warning("the list of the focus sounds did not read: %s", e)
+        return []
+    rows = [line.split("\t") for line in out.splitlines()]
+    return [tuple(row) for row in rows if len(row) == 3]
+
+
+def play_sound(word: str) -> None:
+    """Play a focus sound: a key or a mood. A failure is logged."""
+    try:
+        subprocess.run([SOUND_COMMAND, "play", word], check=True,
+                       capture_output=True, timeout=10)
+    except Exception as e:
+        log.warning("the focus sound %s failed to start: %s", word, e)
 
 
 class Engine:
@@ -186,7 +201,7 @@ class Engine:
     start_live = staticmethod(start_live)
     log_retro = staticmethod(lifecycle.log_retro)
     toggle_section = staticmethod(toggle_section)
-    open_moodist = staticmethod(open_moodist)
+    play_sound = staticmethod(play_sound)
     start_resync = staticmethod(start_resync)
     add_topic = staticmethod(add_topic)
 
@@ -238,8 +253,12 @@ def save_draft(draft: dict) -> None:
     os.replace(tmp, DRAFT)
 
 
-def panel_context(now: datetime) -> panel.Context:
-    """Read the facts that the screens of the panel show."""
+def panel_context(now: datetime, sounds: bool = False) -> panel.Context:
+    """Read the facts that the screens of the panel show.
+
+    The list of the sounds comes from a command, so it is read only when
+    the caller asks for it.
+    """
     try:
         topics = read_topics()
     except OSError as e:
@@ -247,7 +266,8 @@ def panel_context(now: datetime) -> panel.Context:
         topics = []
     return panel.Context(now=now, topics=topics, last_topic=last_topic(),
                          day=day_notes(now.date()),
-                         section_hidden=SECTION_FLAG.exists())
+                         section_hidden=SECTION_FLAG.exists(),
+                         sounds=read_sounds() if sounds else [])
 
 
 def ui(cmd: str, args: list) -> dict:
@@ -259,7 +279,10 @@ def ui(cmd: str, args: list) -> dict:
     """
     with draft_locked():
         s = open_state()
-        ctx = panel_context(datetime.now())
+        # Only a key can show the sound screen. The open and the pulse,
+        # which runs each second, do not start the command of the sounds.
+        ctx = panel_context(datetime.now(),
+                            sounds=cmd not in ("open", "pulse"))
         before = None if cmd == "open" else load_draft()
         if cmd == "open":
             draft, action = panel.open_panel(s, ctx)

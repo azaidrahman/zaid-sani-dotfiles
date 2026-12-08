@@ -27,8 +27,8 @@ MAX_MINUTES = 600
 # The script of the package. Alfred UI runs it for each key.
 SCRIPT = "scripts/punch-ui"
 # The screens of a start. They show when no session is open.
-START = ("topic", "focus", "timebox", "start", "summary", "retro_score",
-         "resync")
+START = ("topic", "focus", "timebox", "start", "summary", "sound",
+         "retro_score", "resync")
 
 SCORE_HELP = ("How distracted were you? 1 is no interruptions. "
               "10 is never more than 15 clear minutes.")
@@ -55,6 +55,8 @@ class Context:
     # The sessions of today: (topic, start, end) for each one.
     day: list = field(default_factory=list)
     section_hidden: bool = False
+    # The focus sounds: (key, mood, title) for each one.
+    sounds: list = field(default_factory=list)
 
     @property
     def last_end(self):
@@ -66,7 +68,10 @@ class Context:
 def new_draft() -> dict:
     """Return the draft of a panel that just opened."""
     return {"screen": "topic", "topic": None, "new_topic": False,
-            "focus": "", "minutes": None, "start": None, "moodist": False,
+            "focus": "", "minutes": None, "start": None,
+            # The focus sound of the session: a key or a mood, and the text
+            # that names it. None is no sound.
+            "sound": None, "sound_text": "",
             "score": 5, "discard_armed": False,
             # The time of the open, until the panel has the focus.
             "fresh": None,
@@ -434,13 +439,25 @@ def _start(draft, s, ctx):
         "↑ ↓ select   → or ↩ next   ← back   esc close")
 
 
-def _moodist(draft) -> dict:
-    """Return the text and the colour of the Moodist line."""
-    if draft["moodist"]:
-        return {"text": "Moodist opens with the session   ·   M changes it",
+def _sound_line(draft) -> dict:
+    """Return the text and the colour of the sound line."""
+    if draft["sound"]:
+        return {"text": f"{draft['sound_text']} plays   ·   S changes it",
                 "colour": "labelColor"}
-    return {"text": "Moodist stays closed   ·   M changes it",
+    return {"text": "No sound   ·   S selects one",
             "colour": "secondaryLabelColor"}
+
+
+def sound_rows(sounds: list) -> list:
+    """Return the rows of the sound list: (uid, text) for each one.
+
+    The first row is no sound. Then each mood has a row that plays a random
+    sound of the mood. Then each sound has its row.
+    """
+    moods = list(dict.fromkeys(mood for _, mood, _ in sounds))
+    return ([("none", "No sound")]
+            + [(mood, f"Any {mood} sound") for mood in moods]
+            + [(key, f"{title} · {mood}") for key, mood, title in sounds])
 
 
 def _summary(draft, s, ctx):
@@ -463,9 +480,9 @@ def _summary(draft, s, ctx):
     keys = [_key("↩", "confirm"), _key("←", "back")]
     if live:
         lines.append(_row(_symbol("headphones", "tertiaryLabelColor", 16),
-                          _note(**_moodist(draft), id="moodist")))
-        keys.append(_key("m", "moodist"))
-        hint = "↩ start   M Moodist   ← back   esc close"
+                          _note(**_sound_line(draft))))
+        keys.append(_key("s", "sound"))
+        hint = "↩ start   S sound   ← back   esc close"
     else:
         lines.append(_note("It already ended. The score is next."))
         conflict = punchtime.find_overlap(start_at, end_at, ctx.day)
@@ -480,6 +497,24 @@ def _summary(draft, s, ctx):
     # The screen shows each answer, so the trail does not show them again.
     trail = f"Step {STEPS} of {STEPS} · Check it"
     return _screen(lines, keys, focusable=True), trail, hint
+
+
+def _sound(draft, s, ctx):
+    rows = sound_rows(ctx.sounds)
+    known = {uid for uid, _ in rows}
+    values = ("{value:q.text}", "{value:list.selected}")
+    view = _screen([
+        _title("Which sound?"),
+        _field("q", "Type to filter",
+               events=[{"triggers": "changed",
+                        "action": {"type": "function", "src": "list",
+                                   "args": "filterdata"}},
+                       {"triggers": "actioned", "action": _do("next", *values)}]),
+        _list(rows, draft["sound"] if draft["sound"] in known else "none",
+              176, filtered=True, empty="No sound matches."),
+    ], [_key("→", "next", *values), _key("←", "back"), *_list_keys()])
+    return view, "The sound of the session", (
+        "↑ ↓ select   → or ↩ use it   ← back   esc close")
 
 
 def _retro_score(draft, s, ctx):
@@ -566,8 +601,9 @@ def _score(draft, s, ctx):
 
 
 SCREENS = {"topic": _topic, "focus": _focus, "timebox": _timebox,
-           "start": _start, "summary": _summary, "retro_score": _retro_score,
-           "resync": _resync, "live": _live, "score": _score}
+           "start": _start, "summary": _summary, "sound": _sound,
+           "retro_score": _retro_score, "resync": _resync, "live": _live,
+           "score": _score}
 
 
 # --- the actions -----------------------------------------------------------
@@ -715,22 +751,34 @@ def _on_start(key, values, draft, s, ctx, engine):
 def _on_summary(key, values, draft, s, ctx, engine):
     if key == "back":
         return _go(draft, "start", s, ctx)
-    if key == "moodist":
-        draft["moodist"] = not draft["moodist"]
-        return draft, {"update": {"ids": {
-            "moodist": _moodist(draft)}}}
+    if key == "sound":
+        return _go(draft, "sound", s, ctx)
     if key != "confirm":
         return draft, {}
     start_at = _start_of(draft, ctx.now)
     if punchtime.classify(start_at, draft["minutes"], ctx.now)[0] != "live":
         return _go(draft, "retro_score", s, ctx)
     _commit_topic(draft, engine)
-    if draft["moodist"]:
-        engine.open_moodist()
     if not engine.start_live(draft["topic"], draft["minutes"], start_at,
                              draft["focus"]):
         return _hint(draft, "A session is already open. Open the panel again.")
+    # The sound starts only with a session that started.
+    if draft["sound"]:
+        engine.play_sound(draft["sound"])
     return _done()
+
+
+def _on_sound(key, values, draft, s, ctx, engine):
+    if key == "next":
+        uid = selected(_value(values, 1))
+        text = dict(sound_rows(ctx.sounds)).get(uid)
+        if text is None:
+            return _hint(draft, "Select a sound, or select \"No sound\".")
+        draft["sound"] = None if uid == "none" else uid
+        draft["sound_text"] = "" if uid == "none" else text
+    elif key != "back":
+        return draft, {}
+    return _go(draft, "summary", s, ctx)
 
 
 def _on_retro_score(key, values, draft, s, ctx, engine):
@@ -787,7 +835,7 @@ def _on_score(key, values, draft, s, ctx, engine):
 
 
 HANDLERS = {"topic": _on_topic, "focus": _on_focus, "timebox": _on_timebox,
-            "start": _on_start, "summary": _on_summary,
+            "start": _on_start, "summary": _on_summary, "sound": _on_sound,
             "retro_score": _on_retro_score, "resync": _on_resync,
             "live": _on_live, "score": _on_score}
 

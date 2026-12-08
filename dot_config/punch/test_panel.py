@@ -50,8 +50,8 @@ class Engine:
         self.hidden = not self.hidden
         return self.hidden
 
-    def open_moodist(self):
-        self.calls.append(("open_moodist",))
+    def play_sound(self, word):
+        self.calls.append(("play_sound", word))
 
     def start_resync(self):
         self.calls.append(("start_resync",))
@@ -170,9 +170,44 @@ def test_a_new_topic_is_added_when_the_session_starts():
                             ("start_live", "Research", 25, at(10, 0), "")]
 
 
-def test_moodist_opens_when_it_is_on():
-    _, _, engine = walk(TO_SUMMARY + [("moodist",), ("confirm",)])
-    assert [c[0] for c in engine.calls] == ["open_moodist", "start_live"]
+SOUNDS = [("rain", "water", "Rain"), ("fireplace", "fire", "Fireplace")]
+
+
+@pytest.mark.parametrize("uid,played,line", [
+    ("rain", [("play_sound", "rain")], "Rain · water plays"),
+    ("fire", [("play_sound", "fire")], "Any fire sound plays"),
+    ("none", [], "No sound"),
+], ids=["a sound", "a mood", "no sound"])
+def test_the_sound_of_the_list_plays_when_the_session_starts(uid, played, line):
+    c = ctx(sounds=SOUNDS)
+    draft, action, engine = walk(
+        TO_SUMMARY + [("sound",), ("next", "", row(uid))], c=c)
+    assert draft["screen"] == "summary"
+    assert any(t.startswith(line) for t in texts_of(screen_of(action)))
+    panel.handle("confirm", [], draft, None, c, engine)
+    assert engine.calls[1:] == played and engine.calls[0][0] == "start_live"
+
+
+def test_the_sound_screen_lists_no_sound_then_each_mood_then_each_sound():
+    assert [uid for uid, _ in panel.sound_rows(SOUNDS)] == [
+        "none", "water", "fire", "rain", "fireplace"]
+
+
+def test_the_way_back_from_the_sound_screen_keeps_the_sound():
+    draft, _, _ = walk(TO_SUMMARY + [("sound",), ("next", "", row("rain")),
+                                     ("sound",), ("back",)],
+                       c=ctx(sounds=SOUNDS))
+    assert (draft["screen"], draft["sound"]) == ("summary", "rain")
+
+
+def test_a_refused_start_plays_no_sound():
+    engine = Engine()
+    engine.start_live = lambda *a: False
+    c = ctx(sounds=SOUNDS)
+    draft, _, _ = walk(TO_SUMMARY + [("sound",), ("next", "", row("rain"))],
+                       c=c, engine=engine)
+    panel.handle("confirm", [], draft, None, c, engine)
+    assert engine.calls == []
 
 
 @pytest.mark.parametrize("text,minutes,screen", [

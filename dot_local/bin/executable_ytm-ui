@@ -20,23 +20,28 @@
 #   vol      progress   the volume
 #   volnum   label      the volume as a number
 #   mini     button     pip.enter or pip.exit, with a tooltip that says so
+#   focus    label      the focus sound that ytm-focus plays
+#   backdrop imageview  a gradient in the accent colour of the track
 #
 # Usage:
 #   ytm-ui pulse              Print the update for the current state.
 #   ytm-ui do <ytm command>   Run the ytm command, then print the update.
+#   ytm-ui do focus <words>   Run "ytm-focus <words>", then print the update.
 #   ytm-ui state              Print "close" if the panel is open, else "open".
 #
 # Hyper+m runs "ytm-ui state" first, so the hotkey opens or hides the panel.
 # The pulse touches a mark file each second while the panel is open. Alfred
 # stops the pulse when it hides the panel, so the mark becomes old.
 #
-# Tests set YTM_BIN, YTM_UI_CACHE, YTM_APP_PATTERN and YTM_MINI_DOMAIN.
+# Tests set YTM_BIN, YTM_FOCUS_BIN, YTM_UI_CACHE, YTM_APP_PATTERN and
+# YTM_MINI_DOMAIN.
 set -uo pipefail
 
 # Alfred runs scripts with a minimal PATH.
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 ytm="${YTM_BIN:-$HOME/.local/bin/ytm}"
+focus="${YTM_FOCUS_BIN:-$HOME/.local/bin/ytm-focus}"
 # ytm-alfred uses the same folder, so the two share the album art.
 cache="${YTM_UI_CACHE:-$HOME/Library/Caches/com.zaid.ytm}"
 # The same pattern as in ytm. Tests set YTM_APP_PATTERN to find a fake app.
@@ -75,8 +80,48 @@ album_art() {
   printf '%s' "$thumb"
 }
 
+# Print the line that shows the focus sound. With no sound, the line is
+# empty. The focus sound plays apart from YouTube Music, so the line shows
+# also when the app does not run. The tooltip of the keyboard button in
+# ui.json lists the keys.
+focus_text() {
+  "$focus" state 2>/dev/null | jq -r '
+    if .title then
+      "\(.title) · " + (if .paused then "paused" else "\(.volume)%" end)
+    else " " end' 2>/dev/null || echo " "
+}
+
+# backdrop_file ACCENT
+# Print the path of the gradient image for an accent colour, for example
+# "#877787". Alfred UI has no gradient, so the panel shows an image behind
+# its parts. The image goes from a dark tone of the colour at the top to
+# almost black at the bottom, so that the text stays clear. Make the file
+# one time for each colour, and keep only the file of the current colour.
+backdrop_file() {
+  local hex="${1#\#}" file r g b top bottom
+  # A track with no accent colour gets a gray gradient.
+  [[ $hex =~ ^[0-9a-fA-F]{6}$ ]] || hex="6e6e73"
+  mkdir -p "$cache"
+  file="$cache/bg-$hex.png"
+  if [[ ! -s $file ]]; then
+    r=$((16#${hex:0:2})) g=$((16#${hex:2:2})) b=$((16#${hex:4:2}))
+    top="$(printf '%02x%02x%02x' $((r * 55 / 100)) $((g * 55 / 100)) $((b * 55 / 100)))"
+    bottom="$(printf '%02x%02x%02x' $((r * 10 / 100 + 8)) $((g * 10 / 100 + 8)) $((b * 10 / 100 + 8)))"
+    rm -f "$cache"/bg-*.png
+    ffmpeg -loglevel error -y -f lavfi -i \
+      "gradients=size=16x256:c0=0x$top:c1=0x$bottom:x0=0:y0=0:x1=0:y1=256:nb_colors=2:duration=1" \
+      -frames:v 1 "$file.tmp.png" </dev/null 2>/dev/null || return 1
+    mv "$file.tmp.png" "$file"
+  fi
+  printf '%s' "$file"
+}
+
 pulse() {
-  local data id thumb mini
+  music_pulse | jq -c --arg f "$(focus_text)" '.update.ids.focus = {text: $f}'
+}
+
+music_pulse() {
+  local data id thumb mini backdrop
   mkdir -p "$cache" && touch "$mark"
   if ! data="$("$ytm" json 2>&1)"; then
     if ! pgrep -qf "$app_pattern"; then
@@ -92,14 +137,16 @@ pulse() {
   id="$(jq -r '.state.id // empty' <<<"$data")"
   thumb="$(album_art "$id")" || thumb=""
   mini="$(defaults read "$mini_domain" hidden 2>/dev/null || echo 0)"
+  backdrop="$(backdrop_file "$(jq -r '.state.accent // empty' <<<"$data")")" || backdrop=""
 
-  jq -c --arg thumb "$thumb" --arg mini "$mini" '
+  jq -c --arg thumb "$thumb" --arg mini "$mini" --arg backdrop "$backdrop" '
     .state as $s | .track as $t |
     def mmss: (. // 0 | floor) as $x
       | "\($x / 60 | floor):\($x % 60 | tostring | if length < 2 then "0" + . else . end)";
     def symbol($name): {type: "symbol", src: $name};
     ($s.duration // 0) as $dur | ($s.progress // 0) as $pos |
-    {update: {ids: {
+    {update: {ids: ((if $backdrop != ""
+        then {backdrop: {image: {type: "file", src: $backdrop}}} else {} end) + {
       art: {image: (if $thumb != "" then {type: "file", src: $thumb} else symbol("music.note") end)},
       title: {text: ($t.video.title // "Nothing is loaded")},
       artist: {text: ($t.video.author // "")},
@@ -117,7 +164,7 @@ pulse() {
       mini: (if $mini == "1"
         then {image: symbol("pip.enter"), tooltip: "Show the mini player (M)"}
         else {image: symbol("pip.exit"), tooltip: "Hide the mini player (M)"} end)
-    }}}' <<<"$data"
+    })}}' <<<"$data"
 }
 
 case "${1:-}" in
@@ -132,6 +179,12 @@ case "${1:-}" in
     ;;
   do)
     shift
+    if [[ ${1:-} == focus ]]; then
+      shift
+      "$focus" "$@" >/dev/null 2>&1
+      pulse
+      exit 0
+    fi
     if [[ ${1:-} == toggle ]] && ! pgrep -qf "$app_pattern"; then
       set -- tray
     fi

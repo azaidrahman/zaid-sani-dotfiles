@@ -2,6 +2,7 @@
 # Tests for ytm-ui, the script of the Now Playing Alfred UI.
 #
 # A stub replaces ytm, so no request goes to YouTube Music and nothing plays.
+# A second stub replaces ytm-focus, so no focus sound plays.
 # Run: bash dot_local/bin/tests/test-ytm-ui.sh
 set -uo pipefail
 
@@ -32,6 +33,16 @@ esac
 EOF
 chmod +x "$tmp/ytm"
 
+# The stub of ytm-focus logs each call. "state" prints $tmp/focus.json, or
+# "{}" if the file does not exist.
+cat >"$tmp/ytm-focus" <<'EOF'
+#!/bin/bash
+[[ $1 == state ]] || echo "focus $*" >>"$STUB_LOG"
+[[ $1 == state && -f $STUB_FOCUS ]] && cat "$STUB_FOCUS" || echo '{}'
+EOF
+chmod +x "$tmp/ytm-focus"
+export YTM_FOCUS_BIN="$tmp/ytm-focus" STUB_FOCUS="$tmp/focus.json"
+
 export YTM_BIN="$tmp/ytm" YTM_UI_CACHE="$tmp/cache" STUB_LOG="$tmp/log" STUB_STATE="$tmp/state.json"
 # Nothing matches this pattern, so the app is "not running".
 export YTM_APP_PATTERN="no-such-app-$$"
@@ -40,7 +51,7 @@ export YTM_MINI_DOMAIN="com.zaid.ytm-ui-test-$$"
 
 cat >"$STUB_STATE" <<'EOF'
 {"track":{"video":{"title":"Midnight City","author":"M83"},"music":{"album":"Hurry Up, We're Dreaming"}},
- "state":{"id":"abc_DEF-123","playing":true,"progress":83.6,"duration":244,"liked":true,"disliked":false,"loop":true},
+ "state":{"id":"abc_DEF-123","accent":"#877787","playing":true,"progress":83.6,"duration":244,"liked":true,"disliked":false,"loop":true},
  "volume":64}
 EOF
 
@@ -56,6 +67,10 @@ check "repeat on" "$(get repeat.opacity)" "1"
 check "volume" "$(get vol.progress) $(get volnum.text)" "0.64 64"
 check "mini player shown" "$(get mini.image.src) $(get mini.tooltip)" "pip.exit Hide the mini player (M)"
 check "album art file" "$(get art.image.src)" "$tmp/cache/abc_DEF-123.jpg"
+check "the backdrop is a gradient file for the accent colour" \
+  "$(get backdrop.image.src) $(test -s "$tmp/cache/bg-877787.png" && echo made)" \
+  "$tmp/cache/bg-877787.png made"
+check "no focus sound gives an empty line" "$(get focus.text)" " "
 
 # Hyper+m hides the panel while the pulse runs, and opens it when the mark is old.
 check "state while open" "$(bash "$ui" state)" "close"
@@ -72,12 +87,21 @@ out="$(bash "$ui" do vol-up)"
 check "do runs the command" "$(head -1 "$STUB_LOG")" "vol-up hud=0"
 check "do prints the update" "$(get volnum.text)" "64"
 
+# A focus key goes to ytm-focus. ytm gets only the read of the state.
+echo '{"title": "Rain", "mood": "water", "paused": false, "volume": 45}' >"$STUB_FOCUS"
+: >"$STUB_LOG"
+out="$(bash "$ui" do focus vol up)"
+check "a focus key runs ytm-focus, and ytm only reads" "$(tr '\n' '|' <"$STUB_LOG")" "focus vol up|json hud=|"
+check "the focus sound shows" "$(get focus.text)" "Rain · 45%"
+
 # If the app does not run, toggle opens it, and the panel says why it is empty.
+# The focus sound plays apart from the app, so its line stays.
 rm "$STUB_STATE"
 : >"$STUB_LOG"
 out="$(bash "$ui" do toggle)"
 check "toggle opens the app" "$(head -1 "$STUB_LOG")" "tray hud=0"
 check "not running" "$(get title.text)" "YouTube Music is not running"
+check "the focus sound shows with no app" "$(get focus.text)" "Rain · 45%"
 
 if ((fails > 0)); then
   echo "$fails failed"
