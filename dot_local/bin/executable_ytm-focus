@@ -1,39 +1,42 @@
 #!/bin/bash
-# focus: play a focus sound with mpv.
+# ytm-focus: play a focus sound with mpv.
 #
 # A focus sound is a long audio file, for example rain or a techno mix. The
 # sound plays in a loop, apart from YouTube Music. Thus it adds no entry to
 # the YouTube history, and Last.fm gets no scrobble.
 #
 # Usage:
-#   focus list            Show each sound: the key, the mood, and the title.
-#   focus play <word>     Play a sound. The word is a key or a mood. A mood
-#                         plays a random sound of that mood.
-#   focus toggle          Pause the sound, or continue it.
-#   focus stop            Stop the sound.
-#   focus vol <number>    Set the volume, from 0 to 100.
-#   focus vol up|down     Change the volume by 5.
-#   focus state           Print the state file.
-#   focus fetch           Download each sound that is not in the folder.
-#   focus serve           Share the folder with the tailnet.
+#   ytm-focus list             Show each sound: the key, the mood, the title.
+#   ytm-focus list --tsv       Show the same fields with a tab between them.
+#   ytm-focus play <word>      Play a sound. The word is a key or a mood. A
+#                              mood plays a random sound of that mood.
+#   ytm-focus toggle           Pause the sound, or continue it.
+#   ytm-focus stop             Stop the sound.
+#   ytm-focus vol <number>     Set the volume, from 0 to 100.
+#   ytm-focus vol up|down      Change the volume by 5.
+#   ytm-focus state            Print the state file.
+#   ytm-focus fetch            Download each sound that is not in the folder.
+#   ytm-focus serve            Share the folder with the tailnet.
 #
-# The sounds are files in ~/Music/Focus Sounds on aqua. "focus fetch" gets
-# them with yt-dlp. "focus serve" shares the folder with Tailscale Serve, at
-# the path /focus. Only the devices of the tailnet can read it.
+# The sounds are files in ~/Music/Focus Sounds on aqua. "ytm-focus fetch"
+# gets them with yt-dlp. "ytm-focus serve" shares the folder with Tailscale
+# Serve, at the path /focus. Only the devices of the tailnet can read it.
 #
-# On a Mac that does not have the file, "focus play" plays the sound from
+# On a Mac that does not have the file, "ytm-focus play" plays the sound from
 # aqua, through the tailnet.
 #
 # To add a sound, add a line to the list in the function "tracks", then run
-# "focus fetch" on aqua.
+# "ytm-focus fetch" on aqua.
 #
 # To remove all of this, do these steps:
-#   1. Run "focus stop", and on aqua run "tailscale serve reset".
+#   1. Run "ytm-focus stop", and on aqua run "tailscale serve reset".
 #   2. Delete the folder ~/Music/Focus Sounds on aqua.
-#   3. Remove this file and tests/test-focus.sh, and add .local/bin/focus to
-#      .chezmoiremove.
+#   3. Remove this file and tests/test-ytm-focus.sh. Add the path
+#      .local/bin/ytm-focus to .chezmoiremove.
 #   4. Remove the line of mpv from the Brewfile.
-#   5. In corner-card.swift, remove each line that has the word "focus", and
+#   5. In punch (panel.py and punch.py), remove the sound screen and the
+#      function play_sound.
+#   6. In corner-card.swift, remove each line that has the word "focus", and
 #      remove the "sound" checks from tests/test-corner-card.sh. This step
 #      is optional. With no state file, the card shows no focus section.
 #
@@ -48,6 +51,10 @@
 #   FOCUS_TRACKS  A file that replaces the list of the sounds, for tests.
 #   FOCUS_STATE   The state file.
 set -euo pipefail
+
+# The corner card and Alfred start this command with a short PATH. The
+# folders of Homebrew go at the end, so that a test can put a stub first.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
 
 dir="${FOCUS_DIR:-$HOME/Music/Focus Sounds}"
 
@@ -86,7 +93,7 @@ socket="${state%.json}-mpv.sock"
 default_volume=40
 
 die() {
-  echo "focus: $*" >&2
+  echo "ytm-focus: $*" >&2
   exit 1
 }
 
@@ -137,7 +144,7 @@ find_row() {
   if [ -z "$row" ]; then
     row="$(tracks | awk -F'\t' -v w="$1" '$2 == w' | sort -R | head -1)"
   fi
-  [ -n "$row" ] || die "no sound and no mood has the name \"$1\". Run \"focus list\"."
+  [ -n "$row" ] || die "no sound and no mood has the name \"$1\". Run \"ytm-focus list\"."
   printf '%s\n' "$row"
 }
 
@@ -182,11 +189,14 @@ play() {
   volume="${volume:-$default_volume}"
   stop
   mkdir -p "$(dirname "$state")"
+  # The sound stays in the background. It must not take the media keys or
+  # the Now Playing slot of macOS from YouTube Music.
   nohup mpv --no-video --no-terminal --really-quiet --loop-file=inf \
+    --input-media-keys=no --media-controls=no \
     --volume="$volume" --volume-max=100 --input-ipc-server="$socket" \
     -- "$source" >/dev/null 2>&1 &
   write_state "$key" "$title" "$mood" false "$volume" "$!"
-  echo "focus: $title ($mood)"
+  echo "ytm-focus: $title ($mood)"
 }
 
 toggle() {
@@ -215,7 +225,7 @@ volume() {
   [ "$new" -lt 0 ] && new=0
   send "{\"command\": [\"set_property\", \"volume\", $new]}"
   update_state ".volume = $new"
-  echo "focus: volume $new"
+  echo "ytm-focus: volume $new"
 }
 
 # Download the audio of each sound that the folder does not have.
@@ -225,28 +235,34 @@ fetch() {
   local key mood id title failed=0
   while IFS=$'\t' read -r key mood id title; do
     if [ -n "$(local_file "$key")" ]; then
-      echo "focus: have $key"
+      echo "ytm-focus: have $key"
       continue
     fi
-    echo "focus: get $key ($title)"
+    echo "ytm-focus: get $key ($title)"
     # The m4a format needs no conversion, and each player can read it.
     yt-dlp --quiet --no-warnings --no-playlist \
       --format 'bestaudio[ext=m4a]/bestaudio' --extract-audio --audio-format m4a \
       --output "$dir/$key.%(ext)s" -- "https://music.youtube.com/watch?v=$id" </dev/null \
-      || { echo "focus: failed to get $key" >&2; failed=1; }
+      || { echo "ytm-focus: failed to get $key" >&2; failed=1; }
   done < <(tracks)
   return "$failed"
 }
 
 serve() {
-  [ -d "$dir" ] || die "the folder $dir does not exist. Run \"focus fetch\" first."
+  [ -d "$dir" ] || die "the folder $dir does not exist. Run \"ytm-focus fetch\" first."
   tailscale serve --bg --set-path /focus "$dir"
 }
 
 case "${1:-}" in
-  list) tracks | awk -F'\t' '{ printf "%-16s %-7s %s\n", $1, $2, $4 }' ;;
+  list)
+    if [ "${2:-}" = "--tsv" ]; then
+      tracks | awk -F'\t' -v OFS='\t' '{ print $1, $2, $4 }'
+    else
+      tracks | awk -F'\t' '{ printf "%-16s %-7s %s\n", $1, $2, $4 }'
+    fi
+    ;;
   play)
-    [ $# -eq 2 ] || die "usage: focus play <key|mood>"
+    [ $# -eq 2 ] || die "usage: ytm-focus play <key|mood>"
     play "$2"
     ;;
   toggle) toggle ;;
@@ -255,5 +271,5 @@ case "${1:-}" in
   state) alive && cat "$state" || echo '{}' ;;
   fetch) fetch ;;
   serve) serve ;;
-  *) die "usage: focus list|play <key|mood>|toggle|stop|vol <0-100|up|down>|state|fetch|serve" ;;
+  *) die "usage: ytm-focus list [--tsv]|play <key|mood>|toggle|stop|vol <0-100|up|down>|state|fetch|serve" ;;
 esac

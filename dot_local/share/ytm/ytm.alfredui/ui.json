@@ -37,12 +37,11 @@
     }
   },
   "window": {
-    "padding": 24,
+    "padding": 0,
+    "appearance": "dark",
     "root": {
       "type": "view",
-      "layout": "inline",
-      "direction": "vertical",
-      "spacing": 18,
+      "layout": "stack",
       "shortcuts": [
         { "shortcut": "p", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "toggle"] } },
         { "shortcut": "↩", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "toggle"] } },
@@ -52,17 +51,30 @@
         { "shortcut": "⇧]", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "fwd"] } },
         { "shortcut": "-", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "vol-down"] } },
         { "shortcut": "=", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "vol-up"] } },
+        { "shortcut": "f", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "focus", "toggle"] } },
+        { "shortcut": "⇧f", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "focus", "stop"] } },
+        { "shortcut": "⇧-", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "focus", "vol", "down"] } },
+        { "shortcut": "⇧=", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "focus", "vol", "up"] } },
         { "shortcut": "l", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "like"] } },
         { "shortcut": "m", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "mini"] } },
         { "shortcut": "o", "action": { "type": "script", "src": "scripts/ytm-ui", "args": ["do", "show"] } },
         { "shortcut": "⌘f", "action": { "type": "json", "src": { "finish": { "args": "search" } } } }
       ],
       "components": [
+        { "id": "backdrop", "type": "imageview", "resize": "stretch", "background": "#1c1c1e" },
+        {
+        "type": "view",
+        "layout": "inline",
+        "direction": "vertical",
+        "spacing": 18,
+        "padding": 24,
+        "components": [
         {
           "type": "view",
           "layout": "inline",
           "direction": "horizontal",
           "spacing": 26,
+          "constraints": { "stretch": "horizontal" },
           "components": [
             {
               "id": "art",
@@ -71,14 +83,14 @@
               "cornerradius": 16,
               "image": { "type": "symbol", "src": "music.note" },
               "contenttintcolour": "tertiaryLabelColor",
-              "constraints": { "size": { "width": 216, "height": 216 }, "position": "top" }
+              "constraints": { "size": { "width": 300, "height": 300 }, "position": "top" }
             },
             {
               "type": "view",
               "layout": "inline",
               "direction": "vertical",
               "spacing": 14,
-              "constraints": { "stretch": "horizontal" },
+              "constraints": { "stretch": "horizontal", "size": { "width": 346 } },
               "components": [
                 {
                   "type": "view",
@@ -167,6 +179,15 @@
                       "text": "",
                       "bordered": false,
                       "contenttintcolour": "secondaryLabelColor",
+                      "image": { "type": "symbol", "src": "keyboard", "size": { "width": 16 } },
+                      "constraints": { "size": { "width": 32, "height": 32 } },
+                      "tooltip": "P or ↩  play or pause\n[  ]  track before, track after\n⇧[  ⇧]  seek\n-  =  volume\nL  like\nM  mini player\nO  full player\n⌘F  search\nesc  back\n\nFocus sound\nF  pause or play\n⇧F  stop\n⇧-  ⇧=  volume"
+                    },
+                    {
+                      "type": "button",
+                      "text": "",
+                      "bordered": false,
+                      "contenttintcolour": "secondaryLabelColor",
                       "image": { "type": "symbol", "src": "arrow.clockwise", "size": { "width": 16 } },
                       "constraints": { "size": { "width": 32, "height": 32 } },
                       "tooltip": "Restart YouTube Music. Use this if the controls do not work.",
@@ -189,9 +210,10 @@
           "spacing": 4,
           "constraints": { "stretch": "horizontal" },
           "components": [
-            { "type": "label", "text": "P or ↩ play   [  ] track   ⇧[  ⇧] seek   -  = volume", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } },
-            { "type": "label", "text": "L like   M mini player   O full player   ⌘F search   esc back", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } }
+            { "id": "focus", "type": "label", "text": " ", "colour": "secondaryLabelColor", "textalign": "centre", "linebreak": "truncatetail", "font": { "size": 12 }, "constraints": { "stretch": "horizontal" } }
           ]
+        }
+        ]
         }
       ]
     }

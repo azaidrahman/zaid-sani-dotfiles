@@ -21,8 +21,8 @@ import AppKit
 // (YTMDesktop2). It shows the album art, the title, the artist, and the
 // position of the current track.
 //
-// The focus section shows the focus sound that the command "focus" plays:
-// the title, the mood, and the volume.
+// The focus section shows the focus sound that the command "ytm-focus"
+// plays: the title, the mood, and the volume.
 //
 // When the pointer is on the card, the card becomes almost transparent, and
 // clicks go through it. Hold Option to make it solid again. Then each
@@ -75,7 +75,7 @@ import AppKit
 // ~/.local/state/punch-off-day holds the date of "off for today".
 //
 // Focus data: the program reads ~/.local/state/focus.json one time each
-// second. The command "focus" writes the file.
+// second. The command "ytm-focus" writes the file.
 //
 // Music data: the program reads the Local API at http://127.0.0.1:13091 one
 // time each second. If ${XDG_DATA_HOME:-~/.local/share}/ytm/token exists,
@@ -340,7 +340,7 @@ struct FocusSound {
     var detail: String { paused ? "paused" : "\(mood) · \(volume)%" }
 }
 
-// The command "focus" replaces the state file in one step. The file holds
+// The command "ytm-focus" replaces the state file in one step. The file holds
 // the process ID of the player. If that process does not run, the file is
 // old, and no sound plays.
 func readFocus(_ path: String) -> FocusSound? {
@@ -808,9 +808,9 @@ func openPanel() {
     start(home + "/.local/bin/punch-panel", [])
 }
 
-// The buttons of the focus section run the command "focus".
+// The buttons of the focus section run the command "ytm-focus".
 func focusCommand(_ words: [String]) {
-    start(home + "/.local/bin/focus", words)
+    start(home + "/.local/bin/ytm-focus", words)
 }
 
 let focusToggle = Button(word: "Pause") { focusCommand(["toggle"]) }

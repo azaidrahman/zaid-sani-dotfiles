@@ -1,13 +1,13 @@
 #!/bin/bash
-# Tests for focus, the player of the focus sounds.
+# Tests for ytm-focus, the player of the focus sounds.
 #
 # Stubs replace mpv, nc, yt-dlp, and tailscale. Thus nothing plays, nothing
 # downloads, and the tailnet does not change.
-# Run: bash dot_local/bin/tests/test-focus.sh
+# Run: bash dot_local/bin/tests/test-ytm-focus.sh
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-focus="$here/../executable_focus"
+focus="$here/../executable_ytm-focus"
 tmp="$(mktemp -d)"
 trap 'pkill -f "$tmp/bin/mpv" 2>/dev/null; rm -rf "$tmp"' EXIT
 
@@ -28,7 +28,7 @@ cat >"$tmp/bin/mpv" <<'EOF'
 echo "mpv $*" >>"$STUB_LOG"
 exec sleep 30
 EOF
-# The nc stub logs the command that focus sends to mpv.
+# The nc stub logs the command that ytm-focus sends to mpv.
 cat >"$tmp/bin/nc" <<'EOF'
 #!/bin/bash
 echo "nc $(cat)" >>"$STUB_LOG"
@@ -83,6 +83,10 @@ check "fetch uses the video ID of the sound" "$(last)" "yt-dlp https://music.you
 play rain
 check "play uses the local file" "$(last | grep -c -- "-- $tmp/sounds/rain.m4a")" "1"
 check "play starts at a low volume" "$(last | grep -c -- "--volume=40 ")" "1"
+check "play leaves the media keys to YouTube Music" \
+  "$(last | grep -c -- "--input-media-keys=no --media-controls=no")" "1"
+check "list --tsv gives the key, the mood, and the title" \
+  "$(bash "$focus" list --tsv | head -1 | tr '\t' '|')" "rain|water|Rain"
 check "play writes the state" "$(state '[.key, .mood, .paused] | join(" ")')" "rain water false"
 check "state shows the sound while mpv runs" "$(bash "$focus" state | jq -r .title)" "Rain"
 
@@ -115,7 +119,7 @@ check "stop removes the state" "$(bash "$focus" state)" "{}"
 # A state file of a dead mpv counts as no sound.
 echo '{"key": "rain", "title": "Rain", "paused": false, "volume": 40, "pid": 999999}' >"$tmp/focus.json"
 check "a dead mpv is no sound" "$(bash "$focus" state)" "{}"
-check "toggle fails with no sound" "$(bash "$focus" toggle 2>&1)" "focus: no sound plays"
+check "toggle fails with no sound" "$(bash "$focus" toggle 2>&1)" "ytm-focus: no sound plays"
 check "an unknown word fails" "$(bash "$focus" play nope 2>&1 | grep -c 'no sound and no mood')" "1"
 
 bash "$focus" serve
