@@ -22,6 +22,11 @@ import typing
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from paths import (
+    ARCHIVE, SKIPPED_DIRS, add_removals, archived_paths, drop_member, scan,
+    target_path,
+)
+
 REGISTRY = Path(__file__).with_name("registry.toml")
 STATE_DIR = Path(os.environ.get("KIT_STATE_DIR") or Path.home() / ".local/state/kit")
 LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
@@ -29,8 +34,6 @@ ALFRED_WORKFLOWS = Path.home() / "Documents/alfred-sync/Alfred.alfredpreferences
 # The chezmoi source directory. If kit.py runs from a source tree, check uses that tree.
 CHEZMOI_SOURCE = Path.home() / ".local/share/chezmoi"
 CLAUDE_SETTINGS = ".chezmoitemplates/claude-settings-stable.json"
-# check does not look in these directories, at each depth.
-SKIPPED_DIRS = {"archive", ".worktrees", ".git", "docs", ".superpowers", "node_modules"}
 OWN_PREFIX = "com.zaid."
 # Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path that exists.
 KARABINER_CLIS = [
@@ -45,13 +48,6 @@ NAME_PATTERN = re.compile(r"[a-z0-9-]+")
 MODS_NOTE = "Claude mods stay on until they are removed."
 # The registry, as a path in the chezmoi source directory. "kit remove" edits it.
 REGISTRY_SOURCE = "dot_config/kit/registry.toml"
-# "kit remove <name>" moves the files of the member to ARCHIVE/<name>/.
-ARCHIVE = "archive/kit"
-# The reference searches do not read the files of kit: the registry, the test
-# fixtures, and .chezmoiremove name paths on purpose.
-KIT_FILES = ("dot_config/kit/", ".chezmoiremove")
-# chezmoi attributes that a source path can have before the name.
-ATTRIBUTES = ("private_", "executable_", "exact_", "symlink_", "encrypted_", "readonly_")
 # The characters that make a line of .chezmoiremove a pattern or a template.
 GLOB_CHARACTERS = set("*?[{}")
 
@@ -541,7 +537,7 @@ class Kit:
             managed[entry] = [t for t in map(target_path, sorted(inside)) if t]
         targets = [target for entry in entries for target in managed[entry]]
         try:
-            added = _add_removals(repo / ".chezmoiremove", name, targets)
+            added = add_removals(repo / ".chezmoiremove", name, targets)
             if added:
                 done.append(f"Added {len(added)} target paths to .chezmoiremove")
         except OSError as error:
@@ -572,7 +568,7 @@ class Kit:
             failures.append(f"{name}: {REGISTRY_SOURCE}: {error}")
         homes = [path.removeprefix("~/") for path in member.deployed]
         todo = [f"{path}:{number}: {line.strip()}"
-                for path, number, line, _ in _scan(repo, tracked, entries + targets + homes)]
+                for path, number, line, _ in scan(repo, tracked, entries + targets + homes)]
         for entry in entries:
             folder = target_path(entry)
             if folder and (repo / ARCHIVE / name / entry).is_dir() \
@@ -612,153 +608,12 @@ def _covered(path: str, entries: set[str]) -> bool:
     return any(path == e or path.startswith(e.rstrip("/") + "/") for e in entries)
 
 
-def target_path(source: str) -> str:
-    """Return the home path of a chezmoi source path, or "" if it has no target.
-
-    A run_* script has no target. chezmoi also ignores a source name that
-    starts with a dot, for example .githooks.
-    """
-    parts = source.strip("/").split("/")
-    if parts[-1].startswith("run_") or any(part.startswith(".") for part in parts):
-        return ""
-    names: list[str] = []
-    for part in parts:
-        encrypted = False
-        while prefix := next((p for p in ATTRIBUTES if part.startswith(p)), None):
-            encrypted = encrypted or prefix == "encrypted_"
-            part = part.removeprefix(prefix)
-        if part.startswith("dot_"):
-            part = "." + part.removeprefix("dot_")
-        part = part.removesuffix(".tmpl")
-        names.append(part.removesuffix(".age") if encrypted else part)
-    return "/".join(names)
-
-
-def _searched(path: str) -> bool:
-    """Tell if the reference searches read this file. They skip SKIPPED_DIRS and KIT_FILES."""
-    return not path.startswith(KIT_FILES) and not SKIPPED_DIRS & set(path.split("/")[:-1])
-
-
-def _scan(repo: Path, files: list[str], paths: list[str]) -> list[tuple[str, int, str, str]]:
-    """Find each line that names one of the paths. Return (file, number, line, path).
-
-    The matching rule: a line names a path if the path is in the line, and
-    the character before it is not a letter, digit, "_", "." or "-", and the
-    character after it is not a letter, digit, "_" or "-", or a "." before a
-    letter. Thus "~/.local/bin/demo", "$HOME/.local/bin/demo" and
-    "{{ .chezmoi.sourceDir }}/dot_local/bin/demo" name the path, and the path
-    of a directory also names each file in it. "~/.local/bin/demo-two" does
-    not name ".local/bin/demo". The scan reads text files only. It reads
-    only the files in the list that _searched allows.
-    """
-    alternatives = sorted({p.rstrip("/") for p in paths if p.rstrip("/")}, key=len, reverse=True)
-    if not alternatives:
-        return []
-    pattern = re.compile(
-        r"(?<![\w.-])(" + "|".join(map(re.escape, alternatives)) + r")(?![\w-]|\.\w)"
-    )
-    hits: list[tuple[str, int, str, str]] = []
-    for path in files:
-        if not _searched(path):
-            continue
-        try:
-            data = (repo / path).read_bytes()
-            text = "" if b"\0" in data else data.decode()
-        except (OSError, UnicodeDecodeError):
-            continue
-        for number, line in enumerate(text.splitlines(), 1):
-            if found := pattern.search(line):
-                hits.append((path, number, line, found.group(1)))
-    return hits
-
-
-def _archived(repo: Path) -> dict[str, str]:
-    """Map each path that exists only under archive/kit/<name>/ to the name.
-
-    The path is the shortest path of the file, from the repository root, that
-    does not exist outside the archive. That is the files entry of the member.
-    """
-    found: dict[str, str] = {}
-    root = repo / ARCHIVE
-    for member_dir in sorted(root.iterdir() if root.is_dir() else []):
-        for folder, _, files in os.walk(member_dir):
-            for name in files:
-                if name == ".DS_Store":
-                    continue
-                parts = (Path(folder) / name).relative_to(member_dir).parts
-                for size in range(1, len(parts) + 1):
-                    top = "/".join(parts[:size])
-                    if not (repo / top).exists() and not (repo / top).is_symlink():
-                        found.setdefault(top, member_dir.name)
-                        break
-    return found
-
-
-def _add_removals(path: Path, name: str, targets: list[str]) -> list[str]:
-    """Add the targets that are not in .chezmoiremove, under one comment line. Return them."""
-    text = path.read_text() if path.exists() else ""
-    present = set(text.splitlines())
-    added = [target for target in targets if target not in present]
-    if added:
-        if text and not text.endswith("\n"):
-            text += "\n"
-        path.write_text(text + f"# kit remove {name}\n" + "".join(f"{t}\n" for t in added))
-    return added
-
-
-def _is_loose(line: str) -> bool:
-    """Tell if a line is blank or a comment."""
-    return not line.strip() or line.lstrip().startswith("#")
-
-
-def drop_member(text: str, name: str) -> str:
-    """Remove the [[member]] table of the name from the registry text.
-
-    Also remove the comment lines directly above the table, with no blank line
-    between them and the table. Keep each other table and comment, and one
-    blank line between the tables. If the result does not hold the same other
-    tables, raise ValueError.
-    """
-    lines = text.splitlines(keepends=True)
-    headers = [n for n, line in enumerate(lines) if line.lstrip().startswith("[")]
-    own_name = re.compile(r"""\s*name\s*=\s*(["'])""" + re.escape(name) + r"\1\s*(#.*)?$")
-    for number, header in enumerate(headers):
-        end = headers[number + 1] if number + 1 < len(headers) else len(lines)
-        if lines[header].strip() != "[[member]]":
-            continue
-        if not any(own_name.match(line) for line in lines[header + 1:end]):
-            continue
-        # A comment or a blank line at the end belongs to the next table or section.
-        while end > header + 1 and _is_loose(lines[end - 1]):
-            end -= 1
-        start = header
-        while start > 0 and lines[start - 1].lstrip().startswith("#"):
-            start -= 1
-        blank_before = start == 0 or not lines[start - 1].strip()
-        if end < len(lines) and not lines[end].strip() and blank_before:
-            end += 1
-        elif end == len(lines) and start > 0 and not lines[start - 1].strip():
-            start -= 1
-        result = "".join(lines[:start] + lines[end:])
-        break
-    else:
-        raise ValueError(f"no [[member]] table has the name {name!r}")
-    try:
-        old = tomllib.loads(text).get("member", [])
-        new = tomllib.loads(result).get("member", [])
-    except tomllib.TOMLDecodeError as error:
-        raise ValueError(f"the edit makes invalid TOML: {error}") from error
-    if new != [table for table in old if table.get("name") != name]:
-        raise ValueError("the edit changes other tables, so kit did not write it")
-    return result
-
-
 def check_repo(members: list[Member], repo: Path) -> list[str]:
     """Return one line for each problem in the repository.
 
     A problem is a program that no member lists, a path that two members hold,
     a files entry that does not exist, or a line that names a path that is
-    now only under archive/kit/. _scan gives the matching rule of the last one.
+    now only under archive/kit/. paths.scan gives the matching rule of the last one.
     """
     agents = {label for m in members for label in m.agents}
     hooks = {hook for m in members for hook in m.hooks}
@@ -803,11 +658,11 @@ def check_repo(members: list[Member], repo: Path) -> list[str]:
             if not (repo / entry).exists():
                 problems.append(f"{member.name}: the file {entry} does not exist")
     owners = {}
-    for top, name in _archived(repo).items():
+    for top, name in archived_paths(repo).items():
         owners[top] = name
         if target := target_path(top):
             owners.setdefault(target, name)
-    for path, number, _, found in _scan(repo, paths, list(owners)):
+    for path, number, _, found in scan(repo, paths, list(owners)):
         problems.append(f"{path}:{number}: {found} is only in {ARCHIVE}/{owners[found]}")
     return problems
 
