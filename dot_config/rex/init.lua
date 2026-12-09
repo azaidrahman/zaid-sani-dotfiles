@@ -113,10 +113,6 @@ rex.bind("ctrl+space>shift+z", "zoom_pane")
 -- puts the pane back, so that the pane does not close by mistake (zen.lua).
 rex.bind("cmd+w", "close_or_leave_zen")
 
--- prefix+!: move the current tab into a new session (tab_session.lua), as tmux
--- prefix+! breaks a pane out into a new window. cmd+<number> goes to a tab.
-rex.bind("ctrl+space>shift+1", "tab_to_new_session")
-
 -- Actions --------------------------------------------------------------------
 
 -- client_action defines an action that asks the app to run one of its own
@@ -203,7 +199,6 @@ require("restart_claude")
 require("hold")
 require("diff_review")
 require("md_preview")
-require("tab_session")
 require("tab_picker")
 require("commit_draft")
 require("bb_prs")

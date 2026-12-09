@@ -140,3 +140,7 @@ Library/LaunchAgents/com.zaid.ytm-mini.plist
 # archive/aerospace-monitor-watch.
 .local/bin/aerospace-monitor-watch
 Library/LaunchAgents/com.zaid.aerospace-monitor-watch.plist
+
+# prefix+! made empty sessions: Rex cannot move a tab to another session from
+# the config. The old file is in archive/rex-tab-session/.
+.config/rex/tab_session.lua

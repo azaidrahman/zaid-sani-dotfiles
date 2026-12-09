@@ -1,3 +1,8 @@
+-- Retired. The app refuses client.tab.move_to_next_session when the config
+-- asks for it ("isn't available here right now"), and the server cannot move
+-- a block to another session. Thus each press only made an empty session.
+-- Use Move Tab to Next Session in the menu of the app.
+
 -- Move the current tab into a new session. This is the Rex copy of tmux
 -- prefix+!, which breaks a pane out into a new window.
 --
