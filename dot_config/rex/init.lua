@@ -113,8 +113,9 @@ rex.bind("ctrl+space>shift+z", "zoom_pane")
 -- puts the pane back, so that the pane does not close by mistake (zen.lua).
 rex.bind("cmd+w", "close_or_leave_zen")
 
--- cmd+1: move the current tab out into a new window of the app.
-rex.bind("cmd+1", "tab_to_new_window")
+-- prefix+!: move the current tab out into a new window of the app, as tmux
+-- prefix+! breaks a pane out into a new window. cmd+<number> goes to a tab.
+rex.bind("ctrl+space>shift+1", "tab_to_new_window")
 
 -- Actions --------------------------------------------------------------------
 
