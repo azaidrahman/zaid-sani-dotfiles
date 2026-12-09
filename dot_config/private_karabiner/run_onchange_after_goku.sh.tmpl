@@ -116,11 +116,12 @@ for p in k["profiles"]:
         p["devices"] = json.loads(json.dumps(game_devices))
         p["virtual_hid_keyboard"] = game["virtual_hid_keyboard"]
 
-# kit: `kit off karabiner` selects the "Kit off" profile. It has no complex
-# rules, so no key starts a HUD or a script. It keeps all device settings of
-# the main profile, with the remaps of the mouse buttons. karabiner.edn does
-# not name it, so goku does not change it. This step makes it again on each
-# run and keeps its old "selected" value. See ~/.config/kit/README.md.
+# kit: `kit off` and `kit off karabiner` select the "Kit off" profile. It has
+# no complex rules, so no key starts a HUD or a script. It keeps all device
+# settings of the main profile, with the remaps of the mouse buttons.
+# karabiner.edn does not name it, so goku does not change it. This step makes
+# it again on each run and keeps its old "selected" value. See
+# ~/.config/kit/README.md.
 old_kit_off = next((p for p in k["profiles"] if p.get("name") == "Kit off"), {})
 kit_off = {
     "name": "Kit off",

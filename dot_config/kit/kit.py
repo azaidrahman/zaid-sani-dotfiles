@@ -17,7 +17,8 @@ import subprocess
 import sys
 import time
 import tomllib
-from dataclasses import dataclass, field, fields
+import typing
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REGISTRY = Path(__file__).with_name("registry.toml")
@@ -85,7 +86,7 @@ def load_registry(path: Path) -> list[Member]:
         raise RegistryError(f"invalid TOML in {path}: {error}") from error
     if not isinstance(tables, list) or not all(isinstance(t, dict) for t in tables):
         raise RegistryError("'member' must be a list of tables")
-    kinds = {f.name: f.type for f in fields(Member)}
+    kinds = typing.get_type_hints(Member)
     members: list[Member] = []
     seen: set[str] = set()
     for table in tables:
@@ -97,8 +98,9 @@ def load_registry(path: Path) -> list[Member]:
             if key not in table:
                 raise RegistryError(f"member {name!r}: missing field {key!r}")
         for key, value in table.items():
-            if not _has_type(value, kinds[key]):
-                want = "a list of strings" if kinds[key] == list[str] else f"a {kinds[key].__name__}"
+            expected = kinds[key]
+            if not _has_type(value, expected):
+                want = "a list of strings" if expected == list[str] else f"a {expected.__name__}"
                 raise RegistryError(f"member {name!r}: field {key!r} must be {want}")
         if not NAME_PATTERN.fullmatch(name):
             raise RegistryError(
@@ -147,15 +149,25 @@ class System:
 
     @staticmethod
     def _run(*command: str) -> subprocess.CompletedProcess:
-        return subprocess.run(command, capture_output=True, text=True)
+        """Run a command for 30 seconds at most. A command that waits longer fails."""
+        try:
+            return subprocess.run(command, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired as error:
+            # osascript can wait for a permission prompt that nobody answers.
+            message = f"{command[0]}: no result after {error.timeout:g} seconds"
+            raise RuntimeError(message) from error
+
+    @staticmethod
+    def _message(done: subprocess.CompletedProcess) -> str:
+        """Return the error text of a command, or its exit code if it printed nothing."""
+        return (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
 
     @classmethod
     def _check(cls, *command: str) -> None:
         """Run a command. If it fails, raise RuntimeError with its message."""
         done = cls._run(*command)
         if done.returncode != 0:
-            message = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
-            raise RuntimeError(f"{command[0]}: {message}")
+            raise RuntimeError(f"{command[0]}: {cls._message(done)}")
 
     @classmethod
     def _loaded(cls, label: str) -> bool:
@@ -173,14 +185,18 @@ class System:
             time.sleep(0.2)
 
     def agent_on(self, label: str) -> None:
-        """Enable the LaunchAgent, then load it. A label that is loaded already is fine."""
+        """Enable the LaunchAgent, then load it. A label that is loaded already is fine.
+
+        If the label has no plist on this Mac, do nothing. A member can have a
+        label that is on the other Mac only.
+        """
         plist = self.agent_plist(label)
         if plist is None:
-            raise RuntimeError(f"no plist for {label}")
+            return
         self._check("launchctl", "enable", f"gui/{os.getuid()}/{label}")
         done = self._run("launchctl", "bootstrap", f"gui/{os.getuid()}", str(plist))
         if done.returncode != 0 and not self._loaded(label):
-            raise RuntimeError(f"launchctl: {(done.stderr or done.stdout).strip()}")
+            raise RuntimeError(f"launchctl: {self._message(done)}")
 
     def select_profile(self, name: str) -> None:
         cli = next((c for c in KARABINER_CLIS if os.access(c, os.X_OK)), KARABINER_CLIS[0])

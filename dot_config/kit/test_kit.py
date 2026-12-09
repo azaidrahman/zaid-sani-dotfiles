@@ -116,6 +116,10 @@ def test_on_starts_all_but_a_member_that_is_off_alone(tmp_path):
     state = kit.State(tmp_path)
     k = kit.Kit(MEMBERS, state, sys_)
     k.off(); k.off("gamekeys"); sys_.calls.clear()
+    files = sorted(tmp_path.rglob("*"))
+    # While kit is off for all, one member that is not core cannot start.
+    assert k.on("gamekeys") == ["kit is off for all members. Run: kit on"]
+    assert sorted(tmp_path.rglob("*")) == files and sys_.calls == []
     assert k.on() == []
     assert sys_.calls == [("select_profile", "Zaid"), ("km_group", True)]
     assert k.on("gamekeys") == []
@@ -133,6 +137,7 @@ def test_one_member_and_the_core_rule(tmp_path):
     with pytest.raises(kit.UnknownMember, match="punhc"):
         k.off("punhc")
     assert sys_.calls == [("agent_off", "com.zaid.ssh-agent")]
+    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == ["ssh-agent"]
 
 
 def test_a_failure_does_not_stop_the_other_members(tmp_path):
