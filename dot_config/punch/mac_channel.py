@@ -2,17 +2,18 @@
 # requires-python = "==3.13.*"
 # dependencies = []
 # ///
-"""The channel for the Mac: a toast for each event, and a sound at the end
-of the timebox."""
+"""The channel for the Mac: a toast for each event, and the alarm at the
+end of the timebox."""
 import json
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
 
+import alarm
+
 # The HUD binary shows the toast.
 HUD = Path.home() / ".config/karabiner/scripts/timer-hud"
-SOUND = "/System/Library/Sounds/Glass.aiff"
 
 
 def toast(text: str) -> None:
@@ -53,11 +54,7 @@ def main() -> None:
     if text is not None:
         toast(text)
     if p["event"] == "timebox_ended":
-        try:
-            subprocess.Popen(["afplay", SOUND], stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL)
-        except Exception:
-            pass
+        alarm.ring()
 
 
 if __name__ == "__main__":

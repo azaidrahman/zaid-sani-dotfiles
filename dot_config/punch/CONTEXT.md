@@ -96,8 +96,14 @@ _Avoid_: notification, signal, hook, message
 **Channel**:
 A program that receives each event and tells the user. A channel is an
 executable file in `~/.config/punch/channels/`. The `mac` channel shows a
-toast and plays a sound.
+toast, and it starts the alarm when a timebox ends.
 _Avoid_: notifier, plugin, handler, integration
+
+**Alarm**:
+A sound that rings when a timebox ends. It stops when the user gives the
+score or presses a key on the score screen, and after 3 minutes at the
+latest. It does not ring while a video plays or a microphone is in use. The
+`alarm-fetch` command gets the sound file.
 
 **Card**:
 The small floating window in a corner of the second monitor. The Swift
