@@ -101,7 +101,7 @@ _Avoid_: notifier, plugin, handler, integration
 
 **Alarm**:
 A sound that rings when a timebox ends. It stops when the user gives the
-score or presses a key on the score screen, and after 3 minutes at the
+score or presses a key on the score screen, and after 10 seconds at the
 latest. It does not ring while a video plays or a microphone is in use. The
 `alarm-fetch` command gets the sound file.
 

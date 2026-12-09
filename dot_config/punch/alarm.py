@@ -1,8 +1,7 @@
 """The alarm of punch: a sound that rings when a timebox ends.
 
 The alarm rings until the user gives the score or presses a key on the
-score screen. It never rings longer than the wait for the score. The alarm
-does not ring while a video plays or while a microphone is in use, because
+score screen. It never rings longer than 10 seconds. The alarm does not ring while a video plays or while a microphone is in use, because
 the user is then in a film or in a meeting. The toast still shows.
 
 To remove the alarm, delete this file and its test, and remove each line
@@ -17,7 +16,6 @@ import subprocess
 from pathlib import Path
 
 import activity
-import outcome
 
 log = logging.getLogger("punch")
 
@@ -28,9 +26,8 @@ SOUND = Path.home() / ".local/share/punch/alarm.m4a"
 VIDEO = "https://www.youtube.com/watch?v=1E4MECiNSfE"
 # With no sound file, the alarm is this sound of the system, one time.
 SPARE = Path("/System/Library/Sounds/Glass.aiff")
-# The alarm stops after this many seconds. The session takes its default
-# score at the same time.
-LIMIT = outcome.SCORE_WAIT
+# The alarm stops after this many seconds.
+LIMIT = 10
 # The process ID of the player while the alarm rings.
 PID = Path.home() / ".local/state/punch-alarm.pid"
 PLAYER = "/usr/bin/afplay"
@@ -118,8 +115,7 @@ def ring() -> bool:
     _pause_focus_sound()
     sound = SOUND if SOUND.exists() else SPARE
     try:
-        # The player stops by itself at the limit. Thus the alarm ends
-        # also when no keeper runs.
+        # The player stops by itself at the limit.
         p = subprocess.Popen([PLAYER, "-v", VOLUME, "-t", str(LIMIT), str(sound)],
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
