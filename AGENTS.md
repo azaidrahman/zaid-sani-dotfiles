@@ -73,7 +73,15 @@ When you add a program, do these steps:
 2. If the program is a Claude hook, add the guard line to the script. If a
    chezmoi script loads a LaunchAgent, add the guard block. Both use the
    helper `kit-is-off`. For the text of each, see `dot_config/kit/README.md`.
-3. Run `kit check`. It fails if a program is not a member. The tests in
-   `dot_config/kit` fail for the same reason.
+3. Run the check, then the tests, from the checkout that you edit. The
+   command `kit` uses the deployed registry, so it does not see your change.
+
+   ```bash
+   cd dot_config/kit && uv run --managed-python --quiet kit.py check
+   cd dot_config/kit && uv run --managed-python --quiet --with pytest pytest -q
+   ```
+
+   Both fail if a program is not a member. The first line of the check shows
+   which registry and which repository it used.
 
 Plain configuration is not a member: tmux, zsh, AeroSpace, nvim.
