@@ -16,6 +16,12 @@
 #              Each path has one member only: "kit check" fails if two members
 #              hold the same path.
 #   deployed   paths on the Mac that chezmoi does not own
+#   actions    rows for the page of the member in the Alfred list. Each is
+#              "label | command". A shell runs the command.
+#   icon       the icon of the member in the Alfred list: an app or an image.
+#              With no icon, the list uses icons/<name>.png, then the first
+#              app, then the icon of the first Alfred workflow, then
+#              icons/default.png.
 #   core       true: "kit off" with no name skips the member
 #
 # Run "kit check" after a change. It finds each program that no member lists.
@@ -86,6 +92,7 @@ files = [
 name = "kit"
 about = "Stop, start and remove the custom programs of this Mac"
 core = true
+alfred = ["com.zaid.kit"]
 files = [
   "dot_config/kit",
   "dot_local/bin/executable_kit",
@@ -128,6 +135,11 @@ files = [
 [[member]]
 name = "displayctl"
 about = "Control the built-in display, with a watcher and a menu bar app"
+actions = [
+  "Turn the built-in display on or off | ~/.local/bin/displayctl toggle",
+  "Restart the watcher | launchctl kickstart -k gui/$(id -u)/com.zaid.displayctl",
+  "Open the log | open ~/Library/Logs/displayctl.log",
+]
 agents = ["com.zaid.displayctl"]
 apps = ["~/Applications/displayctl.app"]
 deployed = [
@@ -147,6 +159,10 @@ files = [
 [[member]]
 name = "gamekeys"
 about = "Turn off the Karabiner keys while a game is in front, with a menu bar app"
+actions = [
+  "Restart the watcher | launchctl kickstart -k gui/$(id -u)/com.zaid.gamekeys",
+  "Open the log | open ~/Library/Logs/gamekeys.log",
+]
 agents = ["com.zaid.gamekeys"]
 apps = ["~/Applications/gamekeys.app"]
 deployed = [
@@ -188,6 +204,7 @@ files = [
 [[member]]
 name = "ghostty"
 about = "Start Ghostty in the background at login"
+icon = "/Applications/Ghostty.app"
 # No apps: "kit off" must not quit Ghostty, because you type "kit on" in it.
 agents = ["com.zaid.ghostty"]
 files = ["private_Library/LaunchAgents/com.zaid.ghostty.plist"]
@@ -206,6 +223,11 @@ deployed = ["~/Library/LaunchAgents/com.zaid.filmtrest-bridge.plist"]
 [[member]]
 name = "karabiner"
 about = "The Karabiner keys, the layers, the HUDs and the key scripts"
+icon = "/Applications/Karabiner-Elements.app"
+actions = [
+  "Open the settings of Karabiner-Elements | open -a Karabiner-Elements",
+  "Open the event viewer | open -a Karabiner-EventViewer",
+]
 karabiner = true
 processes = ["autoclick-hud", "awake-hud", "timer-hud"]
 deployed = [
@@ -261,6 +283,7 @@ files = [
 [[member]]
 name = "keyboard-maestro"
 about = "The macros in the Keyboard Maestro group Chezmoi-Managed"
+icon = "/Applications/Keyboard Maestro.app"
 # snapcal owns exact_macros/snapcal.kmmacros, so this list names the other macros.
 files = [
   "dot_config/keyboardmaestro/archive",
@@ -277,6 +300,11 @@ files = [
 [[member]]
 name = "ytm"
 about = "Control YouTube Music, and play focus sounds"
+actions = [
+  "Restart YouTube Music | ~/.local/bin/ytm restart",
+  "Open the full player | ~/.local/bin/ytm show",
+  "Stop the focus sound | ~/.local/bin/ytm-focus stop",
+]
 alfred = ["com.zaid.ytm"]
 # No apps: "kit off" does not quit YouTube Music. It stops the focus sound with
 # ytm-focus, so an mpv that you started yourself keeps playing.
@@ -351,6 +379,7 @@ alfred = ["com.zaid.random-id"]
 [[member]]
 name = "notify-tmux"
 about = "Show the state of Claude in tmux and Rex, and send notifications"
+icon = "/Applications/Claude.app"
 hooks = ["notify-tmux"]
 files = [
   "dot_claude/hooks/executable_notify-tmux.sh",
@@ -360,18 +389,21 @@ files = [
 [[member]]
 name = "allow-readonly"
 about = "Allow read-only gcloud and terraform commands with no permission prompt"
+icon = "/Applications/Claude.app"
 hooks = ["allow-readonly"]
 files = ["dot_claude/hooks/executable_allow-readonly.sh"]
 
 [[member]]
 name = "tag-pane-session"
 about = "Tag each tmux pane with its Claude session"
+icon = "/Applications/Claude.app"
 hooks = ["tag-pane-session"]
 files = ["dot_claude/hooks/executable_tag-pane-session.sh"]
 
 [[member]]
 name = "rex-tab-title"
 about = "Give the Rex tab the title of the Claude conversation"
+icon = "/Applications/Claude.app"
 hooks = ["rex-tab-title"]
 files = [
   "dot_claude/hooks/executable_rex-tab-title.sh",
@@ -381,6 +413,7 @@ files = [
 [[member]]
 name = "lesson-log"
 about = "Copy a teach session to an Obsidian note"
+icon = "/Applications/Claude.app"
 hooks = ["lesson-log"]
 files = [
   "dot_claude/hooks/executable_lesson-log.sh",
@@ -391,6 +424,7 @@ files = [
 [[member]]
 name = "statusline"
 about = "Show the status line of Claude, with the cost of the session"
+icon = "/Applications/Claude.app"
 hooks = ["statusline"]
 files = [
   "dot_claude/executable_statusline.sh",
@@ -401,6 +435,7 @@ files = [
 [[member]]
 name = "claude-hook-lib"
 about = "Shell functions for tmux that the Claude hooks use"
+icon = "/Applications/Claude.app"
 # No off action. Each hook that uses the file has its own kit guard.
 files = ["dot_claude/lib/tmux-lib.sh"]
 
@@ -409,16 +444,19 @@ files = ["dot_claude/lib/tmux-lib.sh"]
 [[member]]
 name = "chat-cards"
 about = "A Claude mod that puts each reply in a card"
+icon = "/Applications/Claude.app"
 files = ["dot_claude/mods/chat-cards"]
 
 [[member]]
 name = "image-peek"
 about = "A Claude mod that shows a preview of each pasted image"
+icon = "/Applications/Claude.app"
 files = ["dot_claude/mods/image-peek"]
 
 [[member]]
 name = "workbench"
 about = "A Claude mod that shows the pull request of the branch under the prompt"
+icon = "/Applications/Claude.app"
 files = ["dot_claude/mods/workbench"]
 
 # --- Scripts that you run by hand. "kit off" does nothing to them.

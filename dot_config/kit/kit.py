@@ -11,6 +11,7 @@ replace it. Other code writes files directly: State writes the off flags, and
 kit remove edits .chezmoiremove and the registry.
 """
 import argparse
+import json
 import os
 import plistlib
 import re
@@ -24,14 +25,17 @@ import typing
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+import alfred
 from paths import (
     ARCHIVE, SKIPPED_DIRS, add_removals, archived_paths, drop_member, scan,
     target_path, trash_refusal,
 )
 
 REGISTRY = Path(__file__).with_name("registry.toml")
+ICONS_DIR = Path(__file__).with_name("icons")
 STATE_DIR = Path(os.environ.get("KIT_STATE_DIR") or Path.home() / ".local/state/kit")
 LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
+ALFRED_APP = "com.runningwithcrayons.Alfred"
 ALFRED_WORKFLOWS = Path.home() / "Documents/alfred-sync/Alfred.alfredpreferences/workflows"
 # The chezmoi source directory. If kit.py runs from a source tree, check uses that tree.
 CHEZMOI_SOURCE = Path.home() / ".local/share/chezmoi"
@@ -70,6 +74,8 @@ class Member:
     keys: list[str] = field(default_factory=list)
     files: list[str] = field(default_factory=list)
     deployed: list[str] = field(default_factory=list)
+    actions: list[str] = field(default_factory=list)
+    icon: str = ""
     karabiner: bool = False
 
 
@@ -280,6 +286,74 @@ class System:
         done = self._run(*words)
         if done.returncode != 0:
             raise RuntimeError(f"{command}: {self._message(done)}")
+
+    def run_action(self, command: str) -> None:
+        """Run an action of a member in a shell. Alfred gives a short PATH, so add to it."""
+        path = f"{Path.home()}/.local/bin:/opt/homebrew/bin:{os.environ.get('PATH', '/usr/bin:/bin')}"
+        try:
+            done = subprocess.run(["/bin/bash", "-c", command], capture_output=True, text=True,
+                                  timeout=30, env={**os.environ, "PATH": path})
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"no result after {error.timeout:g} seconds") from error
+        if done.returncode != 0:
+            raise RuntimeError(self._message(done))
+
+    def alfred_search(self, text: str) -> None:
+        """Show Alfred with this text in its search field."""
+        quoted = text.replace("\\", "\\\\").replace('"', '\\"')
+        self._check("osascript", "-e", f'tell application id "{ALFRED_APP}" to search "{quoted}"')
+
+    def reveal(self, path: str) -> None:
+        """Show the path in Finder."""
+        self._check("open", "-R", path)
+
+    def member_image(self, name: str) -> str | None:
+        """Return the image with this name in the icons directory, or None. This is a read."""
+        image = ICONS_DIR / f"{name}.png"
+        return str(image) if image.exists() else None
+
+    def alfred_icon(self, bundle_id: str) -> str | None:
+        """Return the icon of the Alfred workflow with this bundle ID, or None. This is a read."""
+        for info in ALFRED_WORKFLOWS.glob("*/info.plist"):
+            try:
+                with info.open("rb") as handle:
+                    found = plistlib.load(handle).get("bundleid") == bundle_id
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            icon = info.parent / "icon.png"
+            if found:
+                return str(icon) if icon.exists() else None
+        return None
+
+    def alfred_keywords(self, bundle_id: str) -> list[str]:
+        """Return the keywords of the Alfred workflow with this bundle ID. This is a read."""
+        for info in ALFRED_WORKFLOWS.glob("*/info.plist"):
+            try:
+                with info.open("rb") as handle:
+                    workflow = plistlib.load(handle)
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            if workflow.get("bundleid") != bundle_id:
+                continue
+            # A keyword can be a variable. The user value wins over the default value.
+            values = {c.get("variable"): c.get("config", {}).get("default")
+                      for c in workflow.get("userconfigurationconfig", [])}
+            values.update(workflow.get("variables", {}))
+            try:
+                with (info.parent / "prefs.plist").open("rb") as handle:
+                    values.update(plistlib.load(handle))
+            except (OSError, plistlib.InvalidFileException):
+                pass
+            found: set[str] = set()
+            for item in workflow.get("objects", []):
+                keyword = item.get("config", {}).get("keyword")
+                if not isinstance(keyword, str):
+                    continue
+                keyword = re.sub(r"\{var:(\w+)\}", lambda m: str(values.get(m[1]) or ""), keyword)
+                if keyword and "{" not in keyword:
+                    found.add(keyword)
+            return sorted(found)
+        return []
 
     def installed_agents(self) -> list[str]:
         """Return the label of each com.zaid.* plist in the user library."""
@@ -822,6 +896,9 @@ def main(argv: list[str] | None = None) -> int:
     for command, text in (("off", "stop all members but core, or one member"),
                           ("on", "start all members, or one member")):
         commands.add_parser(command, help=text).add_argument("name", nargs="?")
+    commands.add_parser("alfred", help="print the rows of the Alfred list").add_argument(
+        "query", nargs="?", default="")
+    commands.add_parser("do", help="run a row of the Alfred list").add_argument("row")
     remove = commands.add_parser("remove", help="stop a member and move its files away")
     remove.add_argument("name")
     remove.add_argument("--yes", action="store_true", help="do not ask before the removal")
@@ -840,6 +917,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ls":
         print_rows(kit.rows())
         return 0
+    if args.command == "alfred":
+        print(json.dumps(alfred.items(kit, args.query, kit.system, repo)))
+        return 0
+    if args.command == "do":
+        failures = alfred.do(kit, args.row, repo)
+        if failures:
+            print("\n".join(failures))
+        return 1 if failures else 0
     if args.command == "check":
         print(f"kit check: registry {registry}, repository {repo}", file=sys.stderr)
         problems = check_repo(members, repo) + check_mac(members, kit.system)
