@@ -44,6 +44,9 @@ class FakeSystem:
     def stop_process(self, name):
         self._call("stop_process", name)
 
+    def run_stop(self, command):
+        self._call("run_stop", command)
+
 
 def test_a_bad_registry_names_the_member_and_the_field(tmp_path):
     # Table: (toml text or None for a missing file, text that the error must hold)
@@ -98,12 +101,17 @@ HERE = {"com.zaid.gamekeys", "com.zaid.ssh-agent"}
 
 def test_off_stops_all_but_core_and_selects_the_profile_last(tmp_path):
     sys_ = FakeSystem(plists=HERE)
-    k = kit.Kit(MEMBERS, kit.State(tmp_path), sys_)
+    focus = kit.Member("focus", "Focus", apps=["~/Applications/Focus.app"],
+                       stop=["~/.local/bin/focus stop"], processes=["focus-hud"])
+    k = kit.Kit(MEMBERS + [focus], kit.State(tmp_path), sys_)
     assert k.off() == []
     assert sys_.calls == [
         ("agent_off", "com.zaid.gamekeys"),
         ("quit_app", "~/Applications/gamekeys.app"),
         ("stop_process", "timer-hud"),
+        ("quit_app", "~/Applications/Focus.app"),
+        ("run_stop", "~/.local/bin/focus stop"),   # after the apps, before the processes
+        ("stop_process", "focus-hud"),
         ("km_group", False),
         ("select_profile", "Kit off"),
     ]
@@ -176,6 +184,10 @@ def test_check_repo_names_each_program_that_no_member_has(tmp_path):
         ("dot_local/bin/executable_tool", None, "executable_tool"),
         ("dot_config/app/src/main.swift", None, "main.swift"),
         (None, kit.Member("d", "D", files=["dot_local/bin/executable_gone"]), "executable_gone"),
+        (None, kit.Member("e", "E", files=["dot_config/b/src/b.swift"]),
+         "dot_config/b/src/b.swift: the members b and e both hold it"),
+        ("dot_local/shims/executable_op", None, "executable_op"),
+        ("dot_claude/mods/m/README.md", None, "dot_claude/mods/m:"),
     ]
     for number, (extra, member, want) in enumerate(cases):
         repo = tmp_path / str(number)

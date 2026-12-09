@@ -12,6 +12,7 @@ import argparse
 import os
 import plistlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,7 @@ class Member:
     agents: list[str] = field(default_factory=list)
     apps: list[str] = field(default_factory=list)
     processes: list[str] = field(default_factory=list)
+    stop: list[str] = field(default_factory=list)
     hooks: list[str] = field(default_factory=list)
     alfred: list[str] = field(default_factory=list)
     keys: list[str] = field(default_factory=list)
@@ -239,6 +241,16 @@ class System:
         if done.returncode > 1:
             raise RuntimeError(f"pkill: {done.stderr.strip()}")
 
+    def run_stop(self, command: str) -> None:
+        """Run the stop command of a program. A leading ~ in the first word is the home."""
+        words = shlex.split(command)
+        if not words:
+            raise RuntimeError("the stop command is empty")
+        words[0] = os.path.expanduser(words[0])
+        done = self._run(*words)
+        if done.returncode != 0:
+            raise RuntimeError(f"{command}: {self._message(done)}")
+
     def installed_agents(self) -> list[str]:
         """Return the label of each com.zaid.* plist in the user library."""
         plists = LAUNCH_AGENTS.glob(f"{OWN_PREFIX}*.plist")
@@ -326,6 +338,8 @@ class Kit:
                 self._attempt(failures, member.name, self.system.agent_off, label)
             for app in member.apps:
                 self._attempt(failures, member.name, self.system.quit_app, app)
+            for command in member.stop:
+                self._attempt(failures, member.name, self.system.run_stop, command)
             for process in member.processes:
                 self._attempt(failures, member.name, self.system.stop_process, process)
         keys = next((m for m in targets if m.keyboard_maestro), None)
@@ -387,11 +401,24 @@ def _covered(path: str, entries: set[str]) -> bool:
 
 
 def check_repo(members: list[Member], repo: Path) -> list[str]:
-    """Return one line for each program in the repository that no member lists."""
+    """Return one line for each problem in the repository.
+
+    A problem is a program that no member lists, a path that two members hold,
+    or a files entry that does not exist.
+    """
     agents = {label for m in members for label in m.agents}
     hooks = {hook for m in members for hook in m.hooks}
     entries = {entry for m in members for entry in m.files}
     problems: list[str] = []
+    for number, first in enumerate(members):
+        for second in members[number + 1:]:
+            for a in first.files:
+                for b in second.files:
+                    if _covered(b, {a}) or _covered(a, {b}):
+                        inner = b if _covered(b, {a}) else a
+                        problems.append(
+                            f"{inner}: the members {first.name} and {second.name} both hold it"
+                        )
     paths = _walk(repo)
     for path in paths:
         name = path.rsplit("/", 1)[-1]
@@ -408,8 +435,12 @@ def check_repo(members: list[Member], repo: Path) -> list[str]:
             hook = hook.removesuffix(".tmpl").removesuffix(".sh")
             if hook in named and hook not in hooks:
                 problems.append(f"{path}: no member has the hook {hook}")
+    mods = sorted({"/".join(p.split("/")[:3]) for p in paths
+                   if p.startswith("dot_claude/mods/") and p.count("/") >= 3})
+    problems += [f"{mod}: no member has this mod" for mod in mods if not _covered(mod, entries)]
     for path in paths:
-        program = path.startswith("dot_local/bin/") and not path.startswith("dot_local/bin/tests/")
+        program = path.startswith(("dot_local/bin/", "dot_local/shims/")) \
+            and not path.startswith("dot_local/bin/tests/")
         swift = path.startswith("dot_config/") and path.endswith(".swift")
         if (program or swift) and not _covered(path, entries):
             problems.append(f"{path}: no member has this file")

@@ -3,12 +3,16 @@
 #
 #   agents     LaunchAgent labels. "kit off" disables and unloads them.
 #   apps       apps to quit on "off" and open on "on"
+#   stop       commands that "kit off" runs, for a program with its own stop
+#              command. They run after the apps quit, before the processes stop.
 #   processes  process names. "kit off" sends SIGTERM to them.
 #   hooks      names that kit-is-off checks in a Claude hook
 #   alfred     Alfred workflow bundle IDs, for "ls", "check" and "remove" only.
 #              "kit off" never changes a workflow.
 #   keys       Karabiner keys, for removal only
 #   files      chezmoi source paths, for removal. A directory covers its files.
+#              Each path has one member only: "kit check" fails if two members
+#              hold the same path.
 #   deployed   paths on the Mac that chezmoi does not own
 #   core       true: "kit off" with no name skips the member
 #
@@ -54,6 +58,26 @@ core = true
 files = [
   "dot_local/bin/executable_git-sign.tmpl",
   "dot_local/bin/symlink_ssh-keygen",
+]
+
+[[member]]
+name = "op-shim"
+about = "Send the approval prompt of the 1Password CLI to the Mac that you use"
+core = true
+files = [
+  "dot_local/shims/executable_op",
+  "tests/test-op-approval.sh",
+]
+
+[[member]]
+name = "secret-guard"
+about = "Stop a commit that has a secret or a private word in it"
+core = true
+files = [
+  ".githooks",
+  ".gitleaks.toml",
+  "dot_config/private_chezmoi-guard",
+  "run_once_before_install-git-hooks.sh.tmpl",
 ]
 
 [[member]]
@@ -136,6 +160,7 @@ name = "vivaldi-watch"
 about = "Tell you about Vivaldi tabs that you cannot see"
 agents = ["com.zaid.vivaldi-watch"]
 files = [
+  "dot_config/browser/drivers/vivaldi.js",
   "private_Library/LaunchAgents/com.zaid.vivaldi-watch.plist.tmpl",
   "run_onchange_after_load-vivaldi-watch.sh.tmpl",
 ]
@@ -170,6 +195,9 @@ deployed = ["~/Library/LaunchAgents/com.zaid.filmtrest-bridge.plist"]
 
 # --- Keyboard
 
+# run_onchange_after_build-huds.sh.tmpl builds the HUD binaries of several
+# members: karabiner, corner-card and ytm (ytm-hud). It stays with karabiner.
+# Thus "kit remove karabiner" also removes the builder of corner-card and ytm-hud.
 [[member]]
 name = "karabiner"
 about = "The Karabiner keys, the layers, the HUDs and the key scripts"
@@ -183,8 +211,42 @@ deployed = [
   "~/.config/karabiner/scripts/timer-hud",
   "~/.config/karabiner/scripts/toggle-top-bar",
 ]
+# Other members own src/corner-card.swift, src/ytm-hud.swift and
+# scripts/executable_displayctl-rescue.sh, so this list names the other paths.
 files = [
-  "dot_config/private_karabiner",
+  "dot_config/private_karabiner/.gitignore",
+  "dot_config/private_karabiner/README.md",
+  "dot_config/private_karabiner/archive",
+  "dot_config/private_karabiner/config",
+  "dot_config/private_karabiner/data",
+  "dot_config/private_karabiner/executable_build.sh",
+  "dot_config/private_karabiner/karabiner.base.edn",
+  "dot_config/private_karabiner/karabiner.edn",
+  "dot_config/private_karabiner/layers.edn",
+  "dot_config/private_karabiner/lib",
+  "dot_config/private_karabiner/run_onchange_after_goku.sh.tmpl",
+  "dot_config/private_karabiner/scripts/executable_add-keymap",
+  "dot_config/private_karabiner/scripts/executable_arc-float-tab.sh",
+  "dot_config/private_karabiner/scripts/executable_arc-float-window.sh",
+  "dot_config/private_karabiner/scripts/executable_arc-focus-window.sh",
+  "dot_config/private_karabiner/scripts/executable_arc-space.sh",
+  "dot_config/private_karabiner/scripts/executable_arc-tab.sh",
+  "dot_config/private_karabiner/scripts/executable_ghostty-window.sh",
+  "dot_config/private_karabiner/scripts/executable_launch-t3code.sh",
+  "dot_config/private_karabiner/scripts/executable_save-devices.sh",
+  "dot_config/private_karabiner/scripts/executable_show-key-search.sh",
+  "dot_config/private_karabiner/scripts/executable_show-time.sh",
+  "dot_config/private_karabiner/scripts/executable_show-timer.sh",
+  "dot_config/private_karabiner/scripts/generate.py",
+  "dot_config/private_karabiner/scripts/tests",
+  "dot_config/private_karabiner/src/add-keymap",
+  "dot_config/private_karabiner/src/autoclick-hud.swift",
+  "dot_config/private_karabiner/src/awake-hud.swift",
+  "dot_config/private_karabiner/src/help-hud.swift",
+  "dot_config/private_karabiner/src/key-search-hud.swift",
+  "dot_config/private_karabiner/src/time-hud.swift",
+  "dot_config/private_karabiner/src/timer-hud.swift",
+  "dot_config/private_karabiner/src/toggle-top-bar.swift",
   "run_onchange_after_build-huds.sh.tmpl",
 ]
 
@@ -192,8 +254,13 @@ files = [
 name = "keyboard-maestro"
 about = "The macros in the Keyboard Maestro group Chezmoi-Managed"
 keyboard_maestro = true
+# snapcal owns exact_macros/snapcal.kmmacros, so this list names the other macros.
 files = [
-  "dot_config/keyboardmaestro",
+  "dot_config/keyboardmaestro/archive",
+  "dot_config/keyboardmaestro/bin",
+  "dot_config/keyboardmaestro/exact_macros/arc-move-tab-to-new-window.kmmacros",
+  "dot_config/keyboardmaestro/exact_macros/browser-run-command.kmmacros",
+  "dot_config/keyboardmaestro/exact_macros/hello-chezmoi.kmmacros",
   "run_onchange_after_km-apply.sh.tmpl",
   "scripts/km_cache",
 ]
@@ -204,9 +271,10 @@ files = [
 name = "ytm"
 about = "Control YouTube Music, and play focus sounds"
 alfred = ["com.zaid.ytm"]
-# No apps: "kit off" does not quit YouTube Music. It stops the focus sound.
+# No apps: "kit off" does not quit YouTube Music. It stops the focus sound with
+# ytm-focus, so an mpv that you started yourself keeps playing.
 apps = []
-processes = ["mpv"]
+stop = ["~/.local/bin/ytm-focus stop"]
 deployed = [
   "~/.config/karabiner/scripts/ytm-hud",
   "/Users/Shared/ytm.alfredui",
@@ -245,8 +313,12 @@ files = [
 name = "browser"
 about = "Send actions to the active browser, and find its tabs and bookmarks"
 alfred = ["com.zaid.browser-bookmarks", "com.zaid.browser-tabs"]
+# vivaldi-watch owns drivers/vivaldi.js, so this list names the other paths.
 files = [
-  "dot_config/browser",
+  "dot_config/browser/config.sh",
+  "dot_config/browser/drivers/arc.sh",
+  "dot_config/browser/drivers/vivaldi.sh",
+  "dot_config/browser/lib",
   "dot_local/bin/executable_browser",
   "tests/test-browser.sh",
 ]
@@ -319,6 +391,12 @@ files = [
   "dot_claude/tests/test-statusline-cost.sh",
 ]
 
+[[member]]
+name = "claude-hook-lib"
+about = "Shell functions for tmux that the Claude hooks use"
+# No off action. Each hook that uses the file has its own kit guard.
+files = ["dot_claude/lib/tmux-lib.sh"]
+
 # --- Claude mods. They load when Claude starts, so "kit off" cannot stop them.
 
 [[member]]
@@ -337,6 +415,11 @@ about = "A Claude mod that shows the pull request of the branch under the prompt
 files = ["dot_claude/mods/workbench"]
 
 # --- Scripts that you run by hand. "kit off" does nothing to them.
+
+[[member]]
+name = "scrobbler-userscript"
+about = "A browser userscript that sends the YouTube Music cookie to the scrobbler"
+files = ["dot_local/share/userscripts/scrobbler-refresh.user.js"]
 
 [[member]]
 name = "awake"
