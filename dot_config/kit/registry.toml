@@ -1,19 +1,380 @@
 # The members of kit. Each custom program is one [[member]] table.
 # All fields except `name` and `about` are optional.
+#
+#   agents     LaunchAgent labels. "kit off" disables and unloads them.
+#   apps       apps to quit on "off" and open on "on"
+#   processes  process names. "kit off" sends SIGTERM to them.
+#   hooks      names that kit-is-off checks in a Claude hook
+#   alfred     Alfred workflow bundle IDs, for "ls", "check" and "remove" only.
+#              "kit off" never changes a workflow.
+#   keys       Karabiner keys, for removal only
+#   files      chezmoi source paths, for removal. A directory covers its files.
+#   deployed   paths on the Mac that chezmoi does not own
+#   core       true: "kit off" with no name skips the member
+#
+# Run "kit check" after a change. It finds each program that no member lists.
+
+# --- Core members. "kit off" keeps them on, so git, SSH and 1Password work.
+
+[[member]]
+name = "ssh-agent"
+about = "Run the SSH agent of the login session"
+core = true
+agents = ["com.zaid.ssh-agent"]
+files = [
+  "private_Library/LaunchAgents/com.zaid.ssh-agent.plist",
+  "run_after_ensure-ssh-agent.sh",
+]
+
+[[member]]
+name = "op-sa-window"
+about = "Keep the 1Password service account tokens in memory for op-sa"
+core = true
+agents = ["com.zaid.op-sa-window"]
+deployed = ["~/.config/op-sa-window/bin"]
+files = [
+  "dot_config/op-sa-window",
+  "dot_local/bin/executable_op-sa.tmpl",
+  "dot_config/zsh/functions/,op-sa-health.tmpl",
+  "private_Library/LaunchAgents/com.zaid.op-sa-window.plist.tmpl",
+  "run_onchange_after_build-op-sa-window.sh.tmpl",
+  "tests/test-op-sa-window.sh",
+]
+
+[[member]]
+name = "git-credential-op"
+about = "Give git the access tokens from 1Password"
+core = true
+files = ["dot_local/bin/executable_git-credential-op.tmpl"]
+
+[[member]]
+name = "git-sign"
+about = "Sign git commits with the key in the SSH agent"
+core = true
+files = [
+  "dot_local/bin/executable_git-sign.tmpl",
+  "dot_local/bin/symlink_ssh-keygen",
+]
+
+[[member]]
+name = "kit"
+about = "Stop, start and remove the custom programs of this Mac"
+core = true
+files = [
+  "dot_config/kit",
+  "dot_local/bin/executable_kit",
+  "dot_local/bin/executable_kit-is-off",
+  "dot_local/bin/tests/test-kit-is-off.sh",
+]
+
+# --- LaunchAgents and menu apps
 
 [[member]]
 name = "punch"
 about = "Timebox sessions, the keeper, and the panel"
-agents = ["com.zaid.punch"]          # LaunchAgent labels
-alfred = ["com.zaid.punch"]          # Alfred workflow bundle IDs, for removal only
-deployed = [                         # home paths that chezmoi does not own
-  "~/Library/LaunchAgents/com.zaid.punch.plist",
-]
-keys = ["l1 w"]                      # Karabiner keys, for removal only
-files = [                            # chezmoi source paths, for removal
+agents = ["com.zaid.punch"]
+alfred = ["com.zaid.punch"]
+deployed = ["~/Library/LaunchAgents/com.zaid.punch.plist"]
+keys = ["l1 w"]
+files = [
   "dot_config/punch",
   "dot_local/bin/executable_punch-panel",
   "dot_local/share/punch",
   "run_onchange_install-punch-agent.sh.tmpl",
   "run_onchange_after_link-punch-alfredui.sh.tmpl",
 ]
+
+[[member]]
+name = "corner-card"
+about = "Show the card of YouTube Music in a corner of the screen"
+agents = ["com.zaid.corner-card"]
+deployed = ["~/.config/karabiner/scripts/corner-card"]
+files = [
+  "dot_config/private_karabiner/src/corner-card.swift",
+  "private_Library/LaunchAgents/com.zaid.corner-card.plist.tmpl",
+  "run_onchange_after_load-corner-card.sh.tmpl",
+  "dot_local/bin/tests/test-corner-card.sh",
+]
+
+[[member]]
+name = "displayctl"
+about = "Control the built-in display, with a watcher and a menu bar app"
+agents = ["com.zaid.displayctl"]
+apps = ["~/Applications/displayctl.app"]
+deployed = [
+  "~/Library/LaunchAgents/com.zaid.displayctl.plist",
+  "~/.config/displayctl/bin",
+  "~/Applications/displayctl.app",
+]
+files = [
+  "dot_config/displayctl",
+  "dot_local/bin/symlink_displayctl.tmpl",
+  "dot_config/zsh/functions/,displayctl",
+  "dot_config/private_karabiner/scripts/executable_displayctl-rescue.sh",
+  "run_onchange_after_build-displayctl.sh.tmpl",
+  "run_onchange_after_install-displayctl-agent.sh.tmpl",
+]
+
+[[member]]
+name = "gamekeys"
+about = "Turn off the Karabiner keys while a game is in front, with a menu bar app"
+agents = ["com.zaid.gamekeys"]
+apps = ["~/Applications/gamekeys.app"]
+deployed = [
+  "~/Library/LaunchAgents/com.zaid.gamekeys.plist",
+  "~/.config/gamekeys/bin",
+  "~/Applications/gamekeys.app",
+  "~/.local/share/gamekeys",
+]
+files = [
+  "dot_config/gamekeys",
+  "run_onchange_after_install-gamekeys.sh.tmpl",
+]
+
+[[member]]
+name = "vivaldi-watch"
+about = "Tell you about Vivaldi tabs that you cannot see"
+agents = ["com.zaid.vivaldi-watch"]
+files = [
+  "private_Library/LaunchAgents/com.zaid.vivaldi-watch.plist.tmpl",
+  "run_onchange_after_load-vivaldi-watch.sh.tmpl",
+]
+
+[[member]]
+name = "bb-prs"
+about = "Pick Bitbucket pull requests, and keep their cache warm"
+agents = ["com.zaid.bb-prs-warm"]
+deployed = ["~/.local/share/bb-prs"]
+files = [
+  "dot_config/bb-prs",
+  "dot_local/bin/executable_bb-prs",
+  "dot_config/rex/bb_prs.lua",
+  "private_Library/LaunchAgents/com.zaid.bb-prs-warm.plist.tmpl",
+  "run_onchange_after_build-bb-prs.sh.tmpl",
+  "run_onchange_after_load-bb-prs-warm.sh.tmpl",
+  "tests/test-rex-bb-prs.sh",
+]
+
+[[member]]
+name = "ghostty"
+about = "Start Ghostty in the background at login"
+# No apps: "kit off" must not quit Ghostty, because you type "kit on" in it.
+agents = ["com.zaid.ghostty"]
+files = ["private_Library/LaunchAgents/com.zaid.ghostty.plist"]
+
+[[member]]
+name = "filmtrest-bridge"
+about = "Run the bridge of filmtrest. Its files are in its own repository"
+agents = ["com.zaid.filmtrest-bridge"]
+deployed = ["~/Library/LaunchAgents/com.zaid.filmtrest-bridge.plist"]
+
+# --- Keyboard
+
+[[member]]
+name = "karabiner"
+about = "The Karabiner keys, the layers, the HUDs and the key scripts"
+karabiner = true
+processes = ["autoclick-hud", "awake-hud", "timer-hud"]
+deployed = [
+  "~/.config/karabiner/scripts/autoclick-hud",
+  "~/.config/karabiner/scripts/awake-hud",
+  "~/.config/karabiner/scripts/key-search-hud",
+  "~/.config/karabiner/scripts/time-hud",
+  "~/.config/karabiner/scripts/timer-hud",
+  "~/.config/karabiner/scripts/toggle-top-bar",
+]
+files = [
+  "dot_config/private_karabiner",
+  "run_onchange_after_build-huds.sh.tmpl",
+]
+
+[[member]]
+name = "keyboard-maestro"
+about = "The macros in the Keyboard Maestro group Chezmoi-Managed"
+keyboard_maestro = true
+files = [
+  "dot_config/keyboardmaestro",
+  "run_onchange_after_km-apply.sh.tmpl",
+  "scripts/km_cache",
+]
+
+# --- Alfred workflows and the scripts that they run. "kit off" does not change them.
+
+[[member]]
+name = "ytm"
+about = "Control YouTube Music, and play focus sounds"
+alfred = ["com.zaid.ytm"]
+# No apps: "kit off" does not quit YouTube Music. It stops the focus sound.
+apps = []
+processes = ["mpv"]
+deployed = [
+  "~/.config/karabiner/scripts/ytm-hud",
+  "/Users/Shared/ytm.alfredui",
+]
+files = [
+  "dot_local/bin/executable_ytm",
+  "dot_local/bin/executable_ytm-alfred",
+  "dot_local/bin/executable_ytm-focus",
+  "dot_local/bin/executable_ytm-search",
+  "dot_local/bin/executable_ytm-ui",
+  "dot_local/bin/tests/test-ytm-focus.sh",
+  "dot_local/bin/tests/test-ytm-ui.sh",
+  "dot_local/share/ytm",
+  "dot_config/private_karabiner/src/ytm-hud.swift",
+  "run_onchange_after_link-ytm-alfredui.sh.tmpl",
+]
+
+[[member]]
+name = "winpeek"
+about = "Switch windows with a screenshot of each window"
+alfred = ["com.zaid.winpeek"]
+files = [
+  "dot_local/bin/executable_winpeek",
+  "tests/test-winpeek.sh",
+]
+
+[[member]]
+name = "snapcal"
+about = "Make calendar events from a screenshot"
+files = [
+  "dot_local/bin/executable_snapcal.tmpl",
+  "dot_config/keyboardmaestro/exact_macros/snapcal.kmmacros",
+]
+
+[[member]]
+name = "browser"
+about = "Send actions to the active browser, and find its tabs and bookmarks"
+alfred = ["com.zaid.browser-bookmarks", "com.zaid.browser-tabs"]
+files = [
+  "dot_config/browser",
+  "dot_local/bin/executable_browser",
+  "tests/test-browser.sh",
+]
+
+[[member]]
+name = "rex-tabs"
+about = "Find and open Rex tabs from Alfred"
+alfred = ["com.zaid.rex-tabs"]
+files = ["dot_config/rex/scripts/list-tabs.lua"]
+
+[[member]]
+name = "bitbucket"
+about = "Find Bitbucket repositories and pull requests from Alfred"
+alfred = ["com.zaid.bitbucket-repos", "com.zaid.bitbucket-prs"]
+
+[[member]]
+name = "random-id"
+about = "Make a random ID of 6 characters from Alfred"
+alfred = ["com.zaid.random-id"]
+
+# --- Claude hooks. Each hook script exits early while its member is off.
+
+[[member]]
+name = "notify-tmux"
+about = "Show the state of Claude in tmux and Rex, and send notifications"
+hooks = ["notify-tmux"]
+files = [
+  "dot_claude/hooks/executable_notify-tmux.sh",
+  "dot_claude/tests/test-notify-tmux.sh",
+]
+
+[[member]]
+name = "allow-readonly"
+about = "Allow read-only gcloud and terraform commands with no permission prompt"
+hooks = ["allow-readonly"]
+files = ["dot_claude/hooks/executable_allow-readonly.sh"]
+
+[[member]]
+name = "tag-pane-session"
+about = "Tag each tmux pane with its Claude session"
+hooks = ["tag-pane-session"]
+files = ["dot_claude/hooks/executable_tag-pane-session.sh"]
+
+[[member]]
+name = "rex-tab-title"
+about = "Give the Rex tab the title of the Claude conversation"
+hooks = ["rex-tab-title"]
+files = [
+  "dot_claude/hooks/executable_rex-tab-title.sh",
+  "dot_claude/tests/test-rex-tab-title.sh",
+]
+
+[[member]]
+name = "lesson-log"
+about = "Copy a teach session to an Obsidian note"
+hooks = ["lesson-log"]
+files = [
+  "dot_claude/hooks/executable_lesson-log.sh",
+  "dot_claude/tests/test-lesson-log.sh",
+  "dot_claude/tests/fixtures/lesson-log",
+]
+
+[[member]]
+name = "statusline"
+about = "Show the status line of Claude, with the cost of the session"
+hooks = ["statusline"]
+files = [
+  "dot_claude/executable_statusline.sh",
+  "dot_claude/statusline-cost.sh",
+  "dot_claude/tests/test-statusline-cost.sh",
+]
+
+# --- Claude mods. They load when Claude starts, so "kit off" cannot stop them.
+
+[[member]]
+name = "chat-cards"
+about = "A Claude mod that puts each reply in a card"
+files = ["dot_claude/mods/chat-cards"]
+
+[[member]]
+name = "image-peek"
+about = "A Claude mod that shows a preview of each pasted image"
+files = ["dot_claude/mods/image-peek"]
+
+[[member]]
+name = "workbench"
+about = "A Claude mod that shows the pull request of the branch under the prompt"
+files = ["dot_claude/mods/workbench"]
+
+# --- Scripts that you run by hand. "kit off" does nothing to them.
+
+[[member]]
+name = "awake"
+about = "Keep the Mac awake, and show a badge"
+files = ["dot_local/bin/executable_awake"]
+
+[[member]]
+name = "clipssh"
+about = "Send a screenshot from the clipboard to the other Mac"
+files = [
+  "dot_local/bin/executable_clipssh",
+  "dot_tmux/scripts/executable_clipssh-send.sh",
+]
+
+[[member]]
+name = "claude-resurrect"
+about = "Start a Claude conversation again after tmux-resurrect restores a pane"
+files = ["dot_local/bin/executable_claude-resurrect"]
+
+[[member]]
+name = "agent-worktree"
+about = "Make or use a named git worktree with no ticket"
+files = ["dot_local/bin/executable_agent-worktree"]
+
+[[member]]
+name = "git-pr-conflicts"
+about = "Show and fix the merge conflicts of a Bitbucket pull request"
+files = [
+  "dot_local/bin/executable_git-pr-conflicts",
+  "dot_config/zsh/completions/_git-pr-conflicts",
+]
+
+[[member]]
+name = "gcp-roles-schema"
+about = "Make a JSON schema of the GCP IAM roles for YAML completion"
+files = ["dot_local/bin/executable_gcp-roles-schema"]
+
+[[member]]
+name = "ssh-agent-seed"
+about = "Load the SSH keys of this Mac from 1Password into the SSH agent"
+files = ["dot_local/bin/executable_ssh-agent-seed.tmpl"]

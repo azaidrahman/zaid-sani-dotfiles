@@ -23,6 +23,13 @@ from pathlib import Path
 REGISTRY = Path(__file__).with_name("registry.toml")
 STATE_DIR = Path(os.environ.get("KIT_STATE_DIR") or Path.home() / ".local/state/kit")
 LAUNCH_AGENTS = Path.home() / "Library/LaunchAgents"
+ALFRED_WORKFLOWS = Path.home() / "Documents/alfred-sync/Alfred.alfredpreferences/workflows"
+# The chezmoi source directory. If kit.py runs from a source tree, check uses that tree.
+CHEZMOI_SOURCE = Path.home() / ".local/share/chezmoi"
+CLAUDE_SETTINGS = ".chezmoitemplates/claude-settings-stable.json"
+# check does not look in these directories, at each depth.
+SKIPPED_DIRS = {"archive", ".worktrees", ".git", "docs", ".superpowers", "node_modules"}
+OWN_PREFIX = "com.zaid."
 # Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path that exists.
 KARABINER_CLIS = [
     "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
@@ -216,6 +223,24 @@ class System:
         if done.returncode > 1:
             raise RuntimeError(f"pkill: {done.stderr.strip()}")
 
+    def installed_agents(self) -> list[str]:
+        """Return the label of each com.zaid.* plist in the user library."""
+        plists = LAUNCH_AGENTS.glob(f"{OWN_PREFIX}*.plist")
+        return sorted(p.name.removesuffix(".plist") for p in plists)
+
+    def alfred_workflows(self) -> list[str]:
+        """Return the bundle ID of each com.zaid.* workflow in the Alfred sync folder."""
+        found: set[str] = set()
+        for info in ALFRED_WORKFLOWS.glob("*/info.plist"):
+            try:
+                with info.open("rb") as handle:
+                    bundle_id = plistlib.load(handle).get("bundleid", "")
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            if isinstance(bundle_id, str) and bundle_id.startswith(OWN_PREFIX):
+                found.add(bundle_id)
+        return sorted(found)
+
     def trash(self, path: str) -> None:
         """Move the path to ~/.Trash. If the name exists there, add a number."""
         source = Path(path).expanduser()
@@ -327,6 +352,81 @@ class Kit:
         return [(m.name, self._state_of(m), self._kinds(m), m.about) for m in self.members]
 
 
+def _walk(root: Path) -> list[str]:
+    """Return each file under root as a path from root. Skip the SKIPPED_DIRS and Finder files."""
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIPPED_DIRS)
+        found += [
+            (Path(folder) / f).relative_to(root).as_posix()
+            for f in sorted(files)
+            if f != ".DS_Store"
+        ]
+    return found
+
+
+def _covered(path: str, entries: set[str]) -> bool:
+    """Tell if a files entry is the path, or a directory that holds it."""
+    return any(path == e or path.startswith(e.rstrip("/") + "/") for e in entries)
+
+
+def check_repo(members: list[Member], repo: Path) -> list[str]:
+    """Return one line for each program in the repository that no member lists."""
+    agents = {label for m in members for label in m.agents}
+    hooks = {hook for m in members for hook in m.hooks}
+    entries = {entry for m in members for entry in m.files}
+    problems: list[str] = []
+    paths = _walk(repo)
+    for path in paths:
+        name = path.rsplit("/", 1)[-1]
+        if name.startswith(OWN_PREFIX) and ".plist" in name:
+            label = name.split(".plist", 1)[0]
+            if label not in agents:
+                problems.append(f"{path}: no member has the agent {label}")
+    settings = repo / CLAUDE_SETTINGS
+    text = settings.read_text() if settings.exists() else ""
+    named = set(re.findall(r"\.claude/hooks/([\w.-]+?)\.sh\b", text))
+    for path in paths:
+        if path.startswith("dot_claude/hooks/"):
+            hook = path.rsplit("/", 1)[-1].removeprefix("executable_")
+            hook = hook.removesuffix(".tmpl").removesuffix(".sh")
+            if hook in named and hook not in hooks:
+                problems.append(f"{path}: no member has the hook {hook}")
+    for path in paths:
+        program = path.startswith("dot_local/bin/") and not path.startswith("dot_local/bin/tests/")
+        swift = path.startswith("dot_config/") and path.endswith(".swift")
+        if (program or swift) and not _covered(path, entries):
+            problems.append(f"{path}: no member has this file")
+    for member in members:
+        for entry in member.files:
+            if not (repo / entry).exists():
+                problems.append(f"{member.name}: the file {entry} does not exist")
+    return problems
+
+
+def check_mac(members: list[Member], system: System) -> list[str]:
+    """Return one line for each agent and Alfred workflow on this Mac that no member lists."""
+    agents = {label for m in members for label in m.agents}
+    workflows = {bundle_id for m in members for bundle_id in m.alfred}
+    problems = [
+        f"~/Library/LaunchAgents/{label}.plist: no member has the agent {label}"
+        for label in system.installed_agents()
+        if label not in agents
+    ]
+    problems += [
+        f"Alfred workflow {bundle_id}: no member has it"
+        for bundle_id in system.alfred_workflows()
+        if bundle_id not in workflows
+    ]
+    return problems
+
+
+def source_dir() -> Path:
+    """Return the chezmoi source directory. Prefer the tree that holds this file."""
+    tree = Path(__file__).resolve().parents[2]
+    return tree if (tree / ".chezmoiignore").exists() else CHEZMOI_SOURCE
+
+
 def print_rows(rows: list[tuple[str, str, str, str]]) -> None:
     widths = [max(len(row[i]) for row in rows) for i in range(3)] if rows else [0, 0, 0]
     for name, state, kinds, about in rows:
@@ -337,6 +437,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kit", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ls", help="list the members, their state, and their kinds")
+    commands.add_parser("check", help="find programs that no member lists")
     for command, text in (("off", "stop all members but core, or one member"),
                           ("on", "start all members, or one member")):
         commands.add_parser(command, help=text).add_argument("name", nargs="?")
@@ -350,6 +451,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ls":
         print_rows(kit.rows())
         return 0
+    if args.command == "check":
+        problems = check_repo(members, source_dir()) + check_mac(members, kit.system)
+        for problem in problems:
+            print(problem)
+        return 1 if problems else 0
     try:
         failures = kit.off(args.name) if args.command == "off" else kit.on(args.name)
     except UnknownMember as error:

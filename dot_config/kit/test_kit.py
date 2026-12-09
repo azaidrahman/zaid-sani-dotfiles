@@ -142,3 +142,61 @@ def test_a_failure_does_not_stop_the_other_members(tmp_path):
     assert len(failures) == 1 and "keyboard-maestro" in failures[0]
     assert ("select_profile", "Kit off") in sys_.calls
     assert state.is_off(MEMBERS[0])
+
+
+def test_check_repo_names_each_program_that_no_member_has(tmp_path):
+    # Each repository has these files. Members cover them, or check_repo ignores them.
+    base = {
+        "dot_config/b/com.zaid.b.plist.tmpl": "",
+        "dot_config/b/src/b.swift": "",
+        "dot_local/bin/executable_b": "",
+        "dot_local/bin/tests/test-b.sh": "",
+        "dot_claude/hooks/executable_c.sh": "",
+        ".chezmoitemplates/claude-settings-stable.json":
+            '{"command": "bash ~/.claude/hooks/c.sh"} {"command": "bash ~/.claude/hooks/h.sh"}',
+        "archive/com.zaid.old.plist": "",
+        "dot_config/b/archive/old.swift": "",
+        ".worktrees/w/dot_local/bin/executable_w": "",
+        "docs/com.zaid.doc.plist": "",
+    }
+    covering = [
+        kit.Member("b", "B", agents=["com.zaid.b"],
+                   files=["dot_config/b", "dot_local/bin/executable_b"]),
+        kit.Member("c", "C", hooks=["c"]),
+    ]
+    # Table: (extra file, extra member, the file that the one problem names)
+    cases = [
+        ("private_Library/LaunchAgents/com.zaid.x.plist.tmpl", None, "com.zaid.x.plist.tmpl"),
+        ("dot_claude/hooks/executable_h.sh", None, "executable_h.sh"),
+        ("dot_local/bin/executable_tool", None, "executable_tool"),
+        ("dot_config/app/src/main.swift", None, "main.swift"),
+        (None, kit.Member("d", "D", files=["dot_local/bin/executable_gone"]), "executable_gone"),
+    ]
+    for number, (extra, member, want) in enumerate(cases):
+        repo = tmp_path / str(number)
+        for path, text in [*base.items(), *([(extra, "")] if extra else [])]:
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text)
+        problems = kit.check_repo(covering + ([member] if member else []), repo)
+        assert len(problems) == 1 and want in problems[0], (want, problems)
+
+
+def test_check_mac_names_each_agent_and_workflow_that_no_member_has():
+    class Mac(FakeSystem):
+        def installed_agents(self):
+            return ["com.zaid.punch", "com.zaid.new"]
+
+        def alfred_workflows(self):
+            return ["com.zaid.punch", "com.zaid.other"]
+
+    members = [kit.Member("punch", "Timebox", agents=["com.zaid.punch"],
+                          alfred=["com.zaid.punch"])]
+    problems = kit.check_mac(members, Mac())
+    assert len(problems) == 2
+    assert "com.zaid.new" in problems[0] and "com.zaid.other" in problems[1]
+
+
+def test_each_custom_program_in_the_repository_is_a_member():
+    repo = Path(__file__).resolve().parents[2]
+    members = kit.load_registry(repo / "dot_config/kit/registry.toml")
+    assert kit.check_repo(members, repo) == []
