@@ -55,6 +55,8 @@ class Context:
     # The sessions of today: (topic, start, end) for each one.
     day: list = field(default_factory=list)
     section_hidden: bool = False
+    # The red card of "no punch running" is off until the next day.
+    off_today: bool = False
     # The focus sounds: (key, mood, title) for each one.
     sounds: list = field(default_factory=list)
 
@@ -381,10 +383,15 @@ def _topic(draft, s, ctx):
         _list([(t, t) for t in ctx.topics], select, 176, filtered=True,
               empty="No topic matches. Press → to add the text as a new topic."),
     ], [_key("→", "next", *values), _key("⌘↩", "new", "{value:q.text}"),
-        _key("⌃r", "resync"), *_list_keys()])
-    return view, _trail(1, draft), (
-        "↑ ↓ select   → or ↩ next   ⌘↩ use the text as a new topic   "
-        "⌃R resync   esc close")
+        _key("⌃r", "resync"), _key("⌃o", "off"), *_list_keys()])
+    return view, _trail(1, draft), _topic_hint(ctx)
+
+
+def _topic_hint(ctx) -> str:
+    word = "show the red card again" if ctx.off_today else \
+        "hide the red card today"
+    return ("↑ ↓ select   → or ↩ next   ⌘↩ new topic   "
+            f"⌃R resync   ⌃O {word}   esc close")
 
 
 def _focus(draft, s, ctx):
@@ -694,6 +701,13 @@ def _set_score(key: str, values: list, draft: dict):
 def _on_topic(key, values, draft, s, ctx, engine):
     if key == "resync":
         return _go(draft, "resync", s, ctx)
+    if key == "off":
+        # The user opened the panel to hide the red card, so the panel
+        # closes. A second press shows the card again and keeps the panel.
+        if engine.toggle_off_today(ctx.now):
+            return _done()
+        ctx.off_today = False
+        return _hint(draft, _topic_hint(ctx))
     if key not in ("next", "new"):
         return draft, {}
     text = _value(values, 0)

@@ -129,7 +129,9 @@ _Avoid_: alarm, warning, nag
 
 **Off for today**:
 A button of the red look. It stops the red look until the next day. Punch
-keeps the date in `~/.local/state/punch-off-day`.
+keeps the date in `~/.local/state/punch-off-day`. The panel also has it: on
+the first start screen, push ⌃O. The panel then closes. Push ⌃O again to
+show the red look again.
 _Avoid_: snooze, mute, dismiss
 
 **Pill**:

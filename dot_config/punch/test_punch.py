@@ -106,11 +106,16 @@ def test_the_section_flag_flips(monkeypatch, tmp_path):
     assert punch.toggle_section() is False and not punch.SECTION_FLAG.exists()
 
 
-def test_off_for_today_writes_the_date(monkeypatch, tmp_path):
+def test_off_for_today_flips_and_ends_with_the_day(monkeypatch, tmp_path):
     # The card reads this date. The red look stays off until the next day.
     monkeypatch.setattr(punch, "OFF_DAY", tmp_path / "punch-off-day")
-    punch.off_today(datetime(2026, 12, 7, 9, 30))
+    mon, tue = datetime(2026, 12, 7, 9, 30), datetime(2026, 12, 8, 9, 30)
+    assert punch.toggle_off_today(mon) is True
     assert punch.OFF_DAY.read_text().strip() == "2026-12-07"
+    assert punch.is_off_today(mon) and not punch.is_off_today(tue)
+    # The date of an earlier day does not count. The key turns it off again.
+    assert punch.toggle_off_today(tue) is True and punch.is_off_today(tue)
+    assert punch.toggle_off_today(tue) is False and not punch.is_off_today(tue)
 
 
 def test_the_keys_of_the_panel_start_a_session(ui):

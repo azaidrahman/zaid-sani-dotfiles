@@ -20,6 +20,7 @@ class Engine:
     def __init__(self):
         self.calls = []
         self.hidden = False
+        self.off = False
 
     def start_live(self, *args):
         self.calls.append(("start_live", *args))
@@ -49,6 +50,11 @@ class Engine:
         self.calls.append(("pill",))
         self.hidden = not self.hidden
         return self.hidden
+
+    def toggle_off_today(self, now):
+        self.calls.append(("off_today",))
+        self.off = not self.off
+        return self.off
 
     def play_sound(self, word):
         self.calls.append(("play_sound", word))
@@ -443,6 +449,21 @@ def test_a_resync_asks_first():
     assert draft["screen"] == "resync" and engine.calls == []
     _, action = panel.handle("confirm", [], draft, None, ctx(), engine)
     assert engine.calls == [("start_resync",)] and "finish" in action
+
+
+def test_the_off_key_hides_the_red_card_and_closes_or_shows_it_again():
+    _, action, engine = walk([("off",)])
+    assert engine.calls == [("off_today",)] and "finish" in action
+    # The red card is off already. The key shows it again, and the panel
+    # stays open for a start.
+    c = ctx(off_today=True)
+    assert "show the red card" in panel.show(panel.new_draft(), None, c)[
+        "update"]["ids"]["hint"]["text"]
+    engine = Engine()
+    engine.off = True
+    draft, action, _ = walk([("off",)], c=c, engine=engine)
+    assert draft["screen"] == "topic" and "finish" not in action
+    assert "hide the red card" in action["update"]["ids"]["hint"]["text"]
 
 
 def test_the_window_file_agrees_with_the_panel():

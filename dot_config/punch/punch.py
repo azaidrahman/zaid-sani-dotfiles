@@ -156,6 +156,24 @@ def off_today(now: datetime) -> None:
     log.info("the red outline is off for today")
 
 
+def is_off_today(now: datetime) -> bool:
+    """Return True if the red outline of the card is off for this day."""
+    try:
+        return OFF_DAY.read_text().strip() == f"{now:%Y-%m-%d}"
+    except OSError:
+        return False
+
+
+def toggle_off_today(now: datetime) -> bool:
+    """Turn the red outline off for today, or on again. Return True if off."""
+    if is_off_today(now):
+        OFF_DAY.unlink(missing_ok=True)
+        log.info("the red outline is on again")
+        return False
+    off_today(now)
+    return True
+
+
 def start_resync() -> None:
     """Start a resync as its own process.
 
@@ -202,6 +220,7 @@ class Engine:
     start_live = staticmethod(start_live)
     log_retro = staticmethod(lifecycle.log_retro)
     toggle_section = staticmethod(toggle_section)
+    toggle_off_today = staticmethod(toggle_off_today)
     play_sound = staticmethod(play_sound)
     start_resync = staticmethod(start_resync)
     add_topic = staticmethod(add_topic)
@@ -268,6 +287,7 @@ def panel_context(now: datetime, sounds: bool = False) -> panel.Context:
     return panel.Context(now=now, topics=topics, last_topic=last_topic(),
                          day=day_notes(now.date()),
                          section_hidden=SECTION_FLAG.exists(),
+                         off_today=is_off_today(now),
                          sounds=read_sounds() if sounds else [])
 
 
