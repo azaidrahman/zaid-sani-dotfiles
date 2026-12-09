@@ -9,9 +9,11 @@ import kit
 class FakeSystem:
     """Record each call. Raise RuntimeError for each method in `fail`."""
 
-    def __init__(self, plists: set[str] | None = None, fail: set[str] | None = None):
+    def __init__(self, plists: set[str] | None = None, fail: set[str] | None = None,
+                 repo: Path | None = None):
         self.plists = plists or set()
         self.fail = fail or set()
+        self.repo = repo
         self.calls: list[tuple] = []
 
     def _call(self, method: str, *args):
@@ -46,6 +48,23 @@ class FakeSystem:
 
     def run_stop(self, command):
         self._call("run_stop", command)
+
+    def git_mv(self, src, dst):
+        self._call("git_mv", src.relative_to(self.repo).as_posix(),
+                   dst.relative_to(self.repo).as_posix())
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        src.rename(dst)
+
+    def trash(self, path):
+        self._call("trash", path)
+        return True
+
+    def forget_agent(self, label):
+        self._call("forget_agent", label)
+
+    def tracked_files(self, repo):
+        # A read, not an action. Each file in the small repository is tracked.
+        return [p.relative_to(repo).as_posix() for p in sorted(repo.rglob("*")) if p.is_file()]
 
 
 def test_a_bad_registry_names_the_member_and_the_field(tmp_path):
@@ -171,6 +190,7 @@ def test_check_repo_names_each_program_that_no_member_has(tmp_path):
         "dot_config/b/archive/old.swift": "",
         ".worktrees/w/dot_local/bin/executable_w": "",
         "docs/com.zaid.doc.plist": "",
+        "dot_config/k/keys.yaml": "- z | sh:~/.local/bin/z\n",
     }
     covering = [
         kit.Member("b", "B", agents=["com.zaid.b"],
@@ -188,6 +208,8 @@ def test_check_repo_names_each_program_that_no_member_has(tmp_path):
          "dot_config/b/src/b.swift: the members b and e both hold it"),
         ("dot_local/shims/executable_op", None, "executable_op"),
         ("dot_claude/mods/m/README.md", None, "dot_claude/mods/m:"),
+        # Rule 6: a line names a path that is now only under archive/kit/.
+        ("archive/kit/z/dot_local/bin/executable_z", None, "dot_config/k/keys.yaml:1:"),
     ]
     for number, (extra, member, want) in enumerate(cases):
         repo = tmp_path / str(number)
@@ -211,6 +233,75 @@ def test_check_mac_names_each_agent_and_workflow_that_no_member_has():
     problems = kit.check_mac(members, Mac())
     assert len(problems) == 2
     assert "com.zaid.new" in problems[0] and "com.zaid.other" in problems[1]
+
+
+def test_target_path():
+    cases = [
+        ("dot_config/punch", ".config/punch"),
+        ("dot_local/bin/executable_punch-panel", ".local/bin/punch-panel"),
+        ("private_Library/LaunchAgents/com.zaid.x.plist.tmpl", "Library/LaunchAgents/com.zaid.x.plist"),
+        ("dot_config/private_karabiner/src/a.swift", ".config/karabiner/src/a.swift"),
+        ("run_onchange_install-punch-agent.sh.tmpl", ""),
+    ]
+    assert [kit.target_path(s) for s, _ in cases] == [t for _, t in cases]
+
+
+def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, capsys):
+    # A small repository: a registry with the members "demo" and "keep",
+    # the file dot_local/bin/executable_demo, a settings template that
+    # names "demo", and an empty .chezmoiremove.
+    repo = tmp_path / "repo"
+    registry = (
+        '# The members.\n\n# --- Programs\n\n'
+        '# This comment belongs to demo.\n'
+        '[[member]]\nname = "demo"\nabout = "Demo"\nagents = ["com.zaid.demo"]\n'
+        'alfred = ["com.zaid.demo"]\nkeys = ["l1 d"]\n'
+        'deployed = ["~/Library/LaunchAgents/com.zaid.demo.plist"]\n'
+        'files = ["dot_local/bin/executable_demo"]\n\n'
+        '[[member]]\nname = "keep"\nabout = "Keep"\n'
+    )
+    for path, text in {
+        "dot_config/kit/registry.toml": registry,
+        "dot_local/bin/executable_demo": "#!/bin/sh\n",
+        ".chezmoitemplates/claude-settings-stable.json": '{"command": "~/.local/bin/demo"}\n',
+        ".chezmoiremove": "",
+    }.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+    sys_ = FakeSystem(plists={"com.zaid.demo"}, repo=repo)
+    monkeypatch.setattr(kit, "source_dir", lambda: repo)
+    monkeypatch.setattr(kit, "System", lambda: sys_)
+    monkeypatch.setattr(kit, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+
+    def snapshot():
+        return {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    assert kit.main(["remove", "kit"]) == 2      # kit cannot remove itself
+    assert kit.main(["remove", "demx"]) == 2     # an unknown name
+    assert kit.main(["remove", "demo"]) == 1     # an empty answer means No
+    assert snapshot() == before and sys_.calls == []
+    capsys.readouterr()
+
+    assert kit.main(["remove", "demo", "--yes"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert ("git_mv", "dot_local/bin/executable_demo",
+            "archive/kit/demo/dot_local/bin/executable_demo") in sys_.calls
+    assert ("trash", "~/Library/LaunchAgents/com.zaid.demo.plist") in sys_.calls
+    assert (repo / ".chezmoiremove").read_text() == "# kit remove demo\n.local/bin/demo\n"
+    assert [m.name for m in kit.load_registry(repo / "dot_config/kit/registry.toml")] == ["keep"]
+    # The edit keeps the other comments and the blank lines between the tables.
+    assert (repo / "dot_config/kit/registry.toml").read_text() == (
+        '# The members.\n\n# --- Programs\n\n[[member]]\nname = "keep"\nabout = "Keep"\n'
+    )
+    assert any("claude-settings-stable.json:" in line for line in lines)
+    assert not any(line.startswith((".chezmoiremove", "dot_config/kit/")) for line in lines)
+    assert "Delete the Alfred workflow com.zaid.demo in Alfred" in lines
+    assert "Delete the Karabiner key l1 d" in lines
+    assert any(line.startswith("Search the repository for the command demo.") for line in lines)
+    assert sys_.calls[0] == ("agent_off", "com.zaid.demo")
+    assert sys_.calls[-1] == ("forget_agent", "com.zaid.demo")
 
 
 def test_each_custom_program_in_the_repository_is_a_member():

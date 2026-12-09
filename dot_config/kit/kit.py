@@ -20,7 +20,7 @@ import time
 import tomllib
 import typing
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REGISTRY = Path(__file__).with_name("registry.toml")
 STATE_DIR = Path(os.environ.get("KIT_STATE_DIR") or Path.home() / ".local/state/kit")
@@ -43,6 +43,15 @@ KM_GROUP = "Chezmoi-Managed"
 KM_ENGINE = "Keyboard Maestro Engine"
 NAME_PATTERN = re.compile(r"[a-z0-9-]+")
 MODS_NOTE = "Claude mods stay on until they are removed."
+# The registry, as a path in the chezmoi source directory. "kit remove" edits it.
+REGISTRY_SOURCE = "dot_config/kit/registry.toml"
+# "kit remove <name>" moves the files of the member to ARCHIVE/<name>/.
+ARCHIVE = "archive/kit"
+# The reference searches do not read the files of kit: the registry, the test
+# fixtures, and .chezmoiremove name paths on purpose.
+KIT_FILES = ("dot_config/kit/", ".chezmoiremove")
+# chezmoi attributes that a source path can have before the name.
+ATTRIBUTES = ("private_", "executable_", "exact_", "symlink_", "encrypted_", "readonly_")
 
 
 @dataclass
@@ -69,6 +78,18 @@ class RegistryError(Exception):
 
 class UnknownMember(Exception):
     """The user named a member that is not in the registry."""
+
+
+class Refused(Exception):
+    """kit remove cannot start. It changed nothing."""
+
+
+class RemoveError(Exception):
+    """kit remove stopped, or a step failed. `lines` tells what it did."""
+
+    def __init__(self, lines: list[str]):
+        super().__init__("\n".join(lines))
+        self.lines = lines
 
 
 def _has_type(value: object, expected: type) -> bool:
@@ -269,15 +290,42 @@ class System:
                 found.add(bundle_id)
         return sorted(found)
 
-    def trash(self, path: str) -> None:
-        """Move the path to ~/.Trash. If the name exists there, add a number."""
+    def trash(self, path: str) -> bool:
+        """Move the path to ~/.Trash. Never delete. Return False if the path does not exist.
+
+        If the name exists in the Trash, add a number to the name.
+        """
         source = Path(path).expanduser()
+        if not source.is_absolute() or source in (Path.home(), Path("/")):
+            raise RuntimeError(f"{path}: kit does not move this path to the Trash")
+        if not source.exists() and not source.is_symlink():
+            return False
         target = Path.home() / ".Trash" / source.name
         number = 1
-        while target.exists():
+        while target.exists() or target.is_symlink():
             number += 1
             target = target.with_name(f"{source.stem} {number}{source.suffix}")
         shutil.move(str(source), str(target))
+        return True
+
+    def git_mv(self, src: Path, dst: Path) -> None:
+        """Move a tracked path with git mv. Make the parent directory of dst first."""
+        if dst.exists() or dst.is_symlink():
+            # git mv moves a directory into a directory that exists.
+            raise RuntimeError(f"{dst} exists")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        self._check("git", "-C", str(src.parent), "mv", "--", str(src), str(dst))
+
+    def forget_agent(self, label: str) -> None:
+        """Enable the label, so that launchd keeps no disable record of it."""
+        self._check("launchctl", "enable", f"gui/{os.getuid()}/{label}")
+
+    def tracked_files(self, repo: Path) -> list[str]:
+        """Return each file that git tracks in the repository, as a path from its root."""
+        done = self._run("git", "-C", str(repo), "ls-files", "-z")
+        if done.returncode != 0:
+            raise RuntimeError(f"git ls-files: {self._message(done)}")
+        return [path for path in done.stdout.split("\0") if path]
 
 
 class Kit:
@@ -381,6 +429,112 @@ class Kit:
         """Return one row for each member: name, state, kinds, about."""
         return [(m.name, self._state_of(m), self._kinds(m), m.about) for m in self.members]
 
+    def check_removable(self, name: str, repo: Path) -> tuple[Member, list[str], list[str]]:
+        """Return the member, the files entries to move, and the entries that do not exist.
+
+        If kit remove cannot start, raise UnknownMember or Refused. This check changes nothing.
+        """
+        if name == "kit":
+            raise Refused("kit cannot remove itself")
+        member = self._find(name)
+        try:
+            tracked = self.system.tracked_files(repo)
+        except RuntimeError as error:
+            raise Refused(str(error)) from error
+        moves: list[str] = []
+        missing: list[str] = []
+        for entry in member.files:
+            parts = PurePosixPath(entry).parts
+            if not parts or PurePosixPath(entry).is_absolute() or {".", ".."} & set(parts):
+                raise Refused(f"{entry}: the files entry must be a path in the repository")
+            source = repo / entry
+            if not source.exists() and not source.is_symlink():
+                missing.append(entry)
+                continue
+            if not any(_covered(path, {entry}) for path in tracked):
+                raise Refused(f"{entry}: git does not track it, so git mv cannot move it")
+            target = repo / ARCHIVE / name / entry
+            if target.exists() or target.is_symlink():
+                raise Refused(f"{ARCHIVE}/{name}/{entry} exists already")
+            moves.append(entry)
+        return member, moves, missing
+
+    def remove(self, name: str, repo: Path) -> list[str]:
+        """Remove a member. Return the lines to print: what it did, then what is left to do.
+
+        The steps: stop the member, git mv its files to archive/kit/<name>/, add
+        their target paths to .chezmoiremove, move its deployed paths to the
+        Trash, forget its LaunchAgent labels, and remove its table from the
+        registry. Then find the lines in the repository that still name its paths.
+        Nothing is deleted. If git mv fails, stop and raise RemoveError. If a
+        later step fails, do the other steps, then raise RemoveError.
+        """
+        member, moves, missing = self.check_removable(name, repo)
+        failures = self.off(name)
+        if failures:
+            raise RemoveError([*failures, f"kit could not stop {name}, so it moved no file."])
+        done: list[str] = []
+        for entry in moves:
+            archived = f"{ARCHIVE}/{name}/{entry}"
+            try:
+                self.system.git_mv(repo / entry, repo / archived)
+            except (RuntimeError, OSError) as error:
+                raise RemoveError([
+                    *done, f"git mv {entry}: {error}",
+                    "kit remove stopped here. Run git status to see the moves.",
+                ]) from error
+            done.append(f"Moved {entry} to {archived}")
+        done += [f"Skipped {entry}: it does not exist" for entry in missing]
+        if not member.files:
+            done.append(f"{name} has no files in this repository. Its files are elsewhere.")
+        failures = []
+        targets = [path for path in map(target_path, moves) if path]
+        try:
+            added = _add_removals(repo / ".chezmoiremove", name, targets)
+            if added:
+                done.append(f"Added {len(added)} target paths to .chezmoiremove")
+        except OSError as error:
+            failures.append(f"{name}: .chezmoiremove: {error}")
+        for path in member.deployed:
+            try:
+                if self.system.trash(path):
+                    done.append(f"Moved {path} to the Trash")
+            except (RuntimeError, OSError) as error:
+                failures.append(f"{name}: trash({path}): {error}")
+        for label in member.agents:
+            before = len(failures)
+            self._attempt(failures, name, self.system.forget_agent, label)
+            if len(failures) == before:
+                done.append(f"Removed the launchd disable record of {label}")
+        registry = repo / REGISTRY_SOURCE
+        try:
+            registry.write_text(drop_member(registry.read_text(), name))
+            done.append(f"Removed {name} from {REGISTRY_SOURCE}")
+        except (OSError, ValueError) as error:
+            failures.append(f"{name}: {REGISTRY_SOURCE}: {error}")
+        self.state.set_on(name)
+        todo: list[str] = []
+        homes = [path.removeprefix("~/") for path in member.deployed]
+        try:
+            tracked = self.system.tracked_files(repo)
+            todo += [f"{path}:{number}: {line.strip()}"
+                     for path, number, line, _ in _scan(repo, tracked, moves + targets + homes)]
+        except RuntimeError as error:
+            failures.append(f"{name}: the reference search failed: {error}")
+        # A program in ~/.local/bin is on the PATH, so a line can name it with no path.
+        todo += [f"Search the repository for the command {t.removeprefix('.local/bin/')}. "
+                 "kit finds only the lines with its path."
+                 for t in targets if t.startswith(".local/bin/") and t.count("/") == 2]
+        todo += [f"Delete the Alfred workflow {bundle_id} in Alfred" for bundle_id in member.alfred]
+        todo += [f"Delete the Karabiner key {key}" for key in member.keys]
+        if todo:
+            done += ["Fix each line below. Then run chezmoi apply and kit check.", *todo]
+        else:
+            done.append("Run chezmoi apply, then kit check.")
+        if failures:
+            raise RemoveError(done + failures)
+        return done
+
 
 def _walk(root: Path) -> list[str]:
     """Return each file under root as a path from root. Skip the SKIPPED_DIRS and Finder files."""
@@ -400,11 +554,153 @@ def _covered(path: str, entries: set[str]) -> bool:
     return any(path == e or path.startswith(e.rstrip("/") + "/") for e in entries)
 
 
+def target_path(source: str) -> str:
+    """Return the home path of a chezmoi source path, or "" if it has no target.
+
+    A run_* script has no target. chezmoi also ignores a source name that
+    starts with a dot, for example .githooks.
+    """
+    parts = source.strip("/").split("/")
+    if parts[-1].startswith("run_") or any(part.startswith(".") for part in parts):
+        return ""
+    names: list[str] = []
+    for part in parts:
+        encrypted = False
+        while prefix := next((p for p in ATTRIBUTES if part.startswith(p)), None):
+            encrypted = encrypted or prefix == "encrypted_"
+            part = part.removeprefix(prefix)
+        if part.startswith("dot_"):
+            part = "." + part.removeprefix("dot_")
+        part = part.removesuffix(".tmpl")
+        names.append(part.removesuffix(".age") if encrypted else part)
+    return "/".join(names)
+
+
+def _searched(path: str) -> bool:
+    """Tell if the reference searches read this file. They skip SKIPPED_DIRS and KIT_FILES."""
+    return not path.startswith(KIT_FILES) and not SKIPPED_DIRS & set(path.split("/")[:-1])
+
+
+def _scan(repo: Path, files: list[str], paths: list[str]) -> list[tuple[str, int, str, str]]:
+    """Find each line that names one of the paths. Return (file, number, line, path).
+
+    The matching rule: a line names a path if the path is in the line, and
+    the character before it is not a letter, digit, "_", "." or "-", and the
+    character after it is not a letter, digit, "_" or "-", or a "." before a
+    letter. Thus "~/.local/bin/demo", "$HOME/.local/bin/demo" and
+    "{{ .chezmoi.sourceDir }}/dot_local/bin/demo" name the path, and the path
+    of a directory also names each file in it. "~/.local/bin/demo-two" does
+    not name ".local/bin/demo". The scan reads text files only. It reads
+    only the files in the list that _searched allows.
+    """
+    alternatives = sorted({p.rstrip("/") for p in paths if p.rstrip("/")}, key=len, reverse=True)
+    if not alternatives:
+        return []
+    pattern = re.compile(
+        r"(?<![\w.-])(" + "|".join(map(re.escape, alternatives)) + r")(?![\w-]|\.\w)"
+    )
+    hits: list[tuple[str, int, str, str]] = []
+    for path in files:
+        if not _searched(path):
+            continue
+        try:
+            data = (repo / path).read_bytes()
+            text = "" if b"\0" in data else data.decode()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if found := pattern.search(line):
+                hits.append((path, number, line, found.group(1)))
+    return hits
+
+
+def _archived(repo: Path) -> dict[str, str]:
+    """Map each path that exists only under archive/kit/<name>/ to the name.
+
+    The path is the shortest path of the file, from the repository root, that
+    does not exist outside the archive. That is the files entry of the member.
+    """
+    found: dict[str, str] = {}
+    root = repo / ARCHIVE
+    for member_dir in sorted(root.iterdir() if root.is_dir() else []):
+        for folder, _, files in os.walk(member_dir):
+            for name in files:
+                if name == ".DS_Store":
+                    continue
+                parts = (Path(folder) / name).relative_to(member_dir).parts
+                for size in range(1, len(parts) + 1):
+                    top = "/".join(parts[:size])
+                    if not (repo / top).exists() and not (repo / top).is_symlink():
+                        found.setdefault(top, member_dir.name)
+                        break
+    return found
+
+
+def _add_removals(path: Path, name: str, targets: list[str]) -> list[str]:
+    """Add the targets that are not in .chezmoiremove, under one comment line. Return them."""
+    text = path.read_text() if path.exists() else ""
+    present = set(text.splitlines())
+    added = [target for target in targets if target not in present]
+    if added:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        path.write_text(text + f"# kit remove {name}\n" + "".join(f"{t}\n" for t in added))
+    return added
+
+
+def _is_loose(line: str) -> bool:
+    """Tell if a line is blank or a comment."""
+    return not line.strip() or line.lstrip().startswith("#")
+
+
+def drop_member(text: str, name: str) -> str:
+    """Remove the [[member]] table of the name from the registry text.
+
+    Also remove the comment lines directly above the table, with no blank line
+    between them and the table. Keep each other table and comment, and one
+    blank line between the tables. If the result does not hold the same other
+    tables, raise ValueError.
+    """
+    lines = text.splitlines(keepends=True)
+    headers = [n for n, line in enumerate(lines) if line.lstrip().startswith("[")]
+    own_name = re.compile(r"""\s*name\s*=\s*(["'])""" + re.escape(name) + r"\1\s*(#.*)?$")
+    for number, header in enumerate(headers):
+        end = headers[number + 1] if number + 1 < len(headers) else len(lines)
+        if lines[header].strip() != "[[member]]":
+            continue
+        if not any(own_name.match(line) for line in lines[header + 1:end]):
+            continue
+        # A comment or a blank line at the end belongs to the next table or section.
+        while end > header + 1 and _is_loose(lines[end - 1]):
+            end -= 1
+        start = header
+        while start > 0 and lines[start - 1].lstrip().startswith("#"):
+            start -= 1
+        blank_before = start == 0 or not lines[start - 1].strip()
+        if end < len(lines) and not lines[end].strip() and blank_before:
+            end += 1
+        elif end == len(lines) and start > 0 and not lines[start - 1].strip():
+            start -= 1
+        result = "".join(lines[:start] + lines[end:])
+        break
+    else:
+        raise ValueError(f"no [[member]] table has the name {name!r}")
+    try:
+        old = tomllib.loads(text).get("member", [])
+        new = tomllib.loads(result).get("member", [])
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"the edit makes invalid TOML: {error}") from error
+    if new != [table for table in old if table.get("name") != name]:
+        raise ValueError("the edit changes other tables, so kit did not write it")
+    return result
+
+
 def check_repo(members: list[Member], repo: Path) -> list[str]:
     """Return one line for each problem in the repository.
 
     A problem is a program that no member lists, a path that two members hold,
-    or a files entry that does not exist.
+    a files entry that does not exist, or a line that names a path that is
+    now only under archive/kit/. _scan gives the matching rule of the last one.
     """
     agents = {label for m in members for label in m.agents}
     hooks = {hook for m in members for hook in m.hooks}
@@ -448,6 +744,13 @@ def check_repo(members: list[Member], repo: Path) -> list[str]:
         for entry in member.files:
             if not (repo / entry).exists():
                 problems.append(f"{member.name}: the file {entry} does not exist")
+    owners = {}
+    for top, name in _archived(repo).items():
+        owners[top] = name
+        if target := target_path(top):
+            owners.setdefault(target, name)
+    for path, number, _, found in _scan(repo, paths, list(owners)):
+        problems.append(f"{path}:{number}: {found} is only in {ARCHIVE}/{owners[found]}")
     return problems
 
 
@@ -480,6 +783,30 @@ def print_rows(rows: list[tuple[str, str, str, str]]) -> None:
         print(f"{name:<{widths[0]}}  {state:<{widths[1]}}  {kinds:<{widths[2]}}  {about}")
 
 
+def run_remove(kit: Kit, name: str, repo: Path, yes: bool) -> int:
+    """Check the name, ask the user unless yes is true, then remove the member."""
+    try:
+        kit.check_removable(name, repo)
+    except (UnknownMember, Refused) as error:
+        print(f"kit: {error}", file=sys.stderr)
+        return 2
+    if not yes:
+        try:
+            answer = input(f"Remove {name}? [y/N] ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("kit: nothing changed", file=sys.stderr)
+            return 1
+    try:
+        lines = kit.remove(name, repo)
+    except RemoveError as error:
+        print("\n".join(error.lines), file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kit", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -488,18 +815,26 @@ def main(argv: list[str] | None = None) -> int:
     for command, text in (("off", "stop all members but core, or one member"),
                           ("on", "start all members, or one member")):
         commands.add_parser(command, help=text).add_argument("name", nargs="?")
+    remove = commands.add_parser("remove", help="stop a member and move its files away")
+    remove.add_argument("name")
+    remove.add_argument("--yes", action="store_true", help="do not ask before the removal")
     args = parser.parse_args(argv)
+    # remove edits the registry in the source directory, so it reads that registry.
+    repo = source_dir()
+    registry = repo / REGISTRY_SOURCE if args.command == "remove" else REGISTRY
     try:
-        members = load_registry(REGISTRY)
+        members = load_registry(registry)
     except RegistryError as error:
         print(f"kit: bad registry: {error}", file=sys.stderr)
         return 2
     kit = Kit(members, State(STATE_DIR), System())
+    if args.command == "remove":
+        return run_remove(kit, args.name, repo, args.yes)
     if args.command == "ls":
         print_rows(kit.rows())
         return 0
     if args.command == "check":
-        problems = check_repo(members, source_dir()) + check_mac(members, kit.system)
+        problems = check_repo(members, repo) + check_mac(members, kit.system)
         for problem in problems:
             print(problem)
         return 1 if problems else 0
