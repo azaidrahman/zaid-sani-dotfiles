@@ -52,6 +52,8 @@ ARCHIVE = "archive/kit"
 KIT_FILES = ("dot_config/kit/", ".chezmoiremove")
 # chezmoi attributes that a source path can have before the name.
 ATTRIBUTES = ("private_", "executable_", "exact_", "symlink_", "encrypted_", "readonly_")
+# The characters that make a line of .chezmoiremove a pattern or a template.
+GLOB_CHARACTERS = set("*?[{}")
 
 
 @dataclass
@@ -160,6 +162,13 @@ class State:
 
     def set_on(self, name: str | None) -> None:
         self._flag(name).unlink(missing_ok=True)
+
+    def stale(self, names: set[str]) -> list[str]:
+        """Return each member flag that is not in names, for example of a removed member."""
+        folder = self.root / "off.d"
+        if not folder.is_dir():
+            return []
+        return sorted(flag.name for flag in folder.iterdir() if flag.name not in names)
 
 
 class System:
@@ -320,6 +329,20 @@ class System:
         """Enable the label, so that launchd keeps no disable record of it."""
         self._check("launchctl", "enable", f"gui/{os.getuid()}/{label}")
 
+    def unmanaged(self, folder: str, managed: set[str]) -> list[str]:
+        """Return each file under the home folder that is not in managed. This is a read.
+
+        The folder and the managed files are paths from the home directory.
+        """
+        home = Path.home()
+        found: list[str] = []
+        for parent, _, files in os.walk(home / folder):
+            for name in files:
+                path = (Path(parent) / name).relative_to(home).as_posix()
+                if name != ".DS_Store" and path not in managed:
+                    found.append(path)
+        return sorted(found)
+
     def tracked_files(self, repo: Path) -> list[str]:
         """Return each file that git tracks in the repository, as a path from its root."""
         done = self._run("git", "-C", str(repo), "ls-files", "-z")
@@ -406,6 +429,9 @@ class Kit:
             return ["kit is off for all members. Run: kit on"]
         self.state.set_on(name)
         if member is None:
+            # kit remove keeps the flag of a member, so its hook stays off until chezmoi apply.
+            for stale in self.state.stale({m.name for m in self.members}):
+                self.state.set_on(stale)
             targets = [m for m in self.members if not m.core]
             profile_who = keys_who = "kit"
         else:
@@ -429,9 +455,10 @@ class Kit:
         """Return one row for each member: name, state, kinds, about."""
         return [(m.name, self._state_of(m), self._kinds(m), m.about) for m in self.members]
 
-    def check_removable(self, name: str, repo: Path) -> tuple[Member, list[str], list[str]]:
-        """Return the member, the files entries to move, and the entries that do not exist.
+    def check_removable(self, name: str, repo: Path) -> tuple[Member, list[tuple[str, str]]]:
+        """Return the member and a plan: (entry, "move" | "moved" | "missing") for each file.
 
+        "moved" means that an earlier kit remove moved the entry to the archive.
         If kit remove cannot start, raise UnknownMember or Refused. This check changes nothing.
         """
         if name == "kit":
@@ -441,54 +468,78 @@ class Kit:
             tracked = self.system.tracked_files(repo)
         except RuntimeError as error:
             raise Refused(str(error)) from error
-        moves: list[str] = []
-        missing: list[str] = []
+        plan: list[tuple[str, str]] = []
         for entry in member.files:
             parts = PurePosixPath(entry).parts
             if not parts or PurePosixPath(entry).is_absolute() or {".", ".."} & set(parts):
                 raise Refused(f"{entry}: the files entry must be a path in the repository")
-            source = repo / entry
-            if not source.exists() and not source.is_symlink():
-                missing.append(entry)
-                continue
-            if not any(_covered(path, {entry}) for path in tracked):
+            archived = f"{ARCHIVE}/{name}/{entry}"
+            # .chezmoiremove is a template of glob patterns, so each line must be a plain path.
+            for path in [entry] + [p for p in tracked if _covered(p, {entry, archived})]:
+                if set(path) & GLOB_CHARACTERS:
+                    raise Refused(f"{path}: .chezmoiremove cannot hold a path with * ? [ {{ or }}")
+            here = (repo / entry).exists() or (repo / entry).is_symlink()
+            moved = (repo / archived).exists() or (repo / archived).is_symlink()
+            if here and moved:
+                raise Refused(f"{archived} exists already")
+            if here and not any(_covered(path, {entry}) for path in tracked):
                 raise Refused(f"{entry}: git does not track it, so git mv cannot move it")
-            target = repo / ARCHIVE / name / entry
-            if target.exists() or target.is_symlink():
-                raise Refused(f"{ARCHIVE}/{name}/{entry} exists already")
-            moves.append(entry)
-        return member, moves, missing
+            plan.append((entry, "move" if here else "moved" if moved else "missing"))
+        return member, plan
 
     def remove(self, name: str, repo: Path) -> list[str]:
         """Remove a member. Return the lines to print: what it did, then what is left to do.
 
         The steps: stop the member, git mv its files to archive/kit/<name>/, add
-        their target paths to .chezmoiremove, move its deployed paths to the
-        Trash, forget its LaunchAgent labels, and remove its table from the
-        registry. Then find the lines in the repository that still name its paths.
-        Nothing is deleted. If git mv fails, stop and raise RemoveError. If a
-        later step fails, do the other steps, then raise RemoveError.
+        the target path of each tracked file to .chezmoiremove, move its deployed
+        paths and its LaunchAgent plists to the Trash, forget its labels, and
+        remove its table from the registry. Then find the lines in the
+        repository that still name its paths. Nothing is deleted. The member
+        stays off. If git mv fails, stop and raise RemoveError: a second run
+        finishes the work. If a later step fails, do the other steps, then
+        raise RemoveError.
         """
-        member, moves, missing = self.check_removable(name, repo)
+        member, plan = self.check_removable(name, repo)
         failures = self.off(name)
         if failures:
             raise RemoveError([*failures, f"kit could not stop {name}, so it moved no file."])
         done: list[str] = []
-        for entry in moves:
+        for entry, kind in plan:
             archived = f"{ARCHIVE}/{name}/{entry}"
+            if kind == "moved":
+                done.append(f"{entry} is already in {ARCHIVE}/{name}")
+            elif kind == "missing":
+                done.append(f"Skipped {entry}: it does not exist")
+                continue
+            if kind != "move":
+                continue
             try:
                 self.system.git_mv(repo / entry, repo / archived)
             except (RuntimeError, OSError) as error:
                 raise RemoveError([
                     *done, f"git mv {entry}: {error}",
-                    "kit remove stopped here. Run git status to see the moves.",
+                    f"kit remove stopped here. {name} is now off. "
+                    f"Run kit remove {name} again to finish the work.",
                 ]) from error
             done.append(f"Moved {entry} to {archived}")
-        done += [f"Skipped {entry}: it does not exist" for entry in missing]
         if not member.files:
             done.append(f"{name} has no files in this repository. Its files are elsewhere.")
         failures = []
-        targets = [path for path in map(target_path, moves) if path]
+        entries = [entry for entry, kind in plan if kind != "missing"]
+        try:
+            tracked = self.system.tracked_files(repo)
+        except RuntimeError as error:
+            tracked = []
+            failures.append(f"{name}: git ls-files: {error}")
+        # One line for each tracked file. A directory line makes chezmoi delete
+        # each file in the directory, also the files that chezmoi does not own.
+        managed: dict[str, list[str]] = {}
+        for entry in entries:
+            prefix = f"{ARCHIVE}/{name}/"
+            inside = [p.removeprefix(prefix) for p in tracked
+                      if p.startswith(prefix) and _covered(p.removeprefix(prefix), {entry})]
+            managed[entry] = [t for t in map(target_path, sorted(inside)) if t]
+        targets = [target for entry in entries for target in managed[entry]]
         try:
             added = _add_removals(repo / ".chezmoiremove", name, targets)
             if added:
@@ -502,6 +553,13 @@ class Kit:
             except (RuntimeError, OSError) as error:
                 failures.append(f"{name}: trash({path}): {error}")
         for label in member.agents:
+            # Without its plist, launchd cannot start the agent again at the next login.
+            plist = self.system.agent_plist(label)
+            try:
+                if plist is not None and self.system.trash(str(plist)):
+                    done.append(f"Moved {plist} to the Trash")
+            except (RuntimeError, OSError) as error:
+                failures.append(f"{name}: trash({plist}): {error}")
             before = len(failures)
             self._attempt(failures, name, self.system.forget_agent, label)
             if len(failures) == before:
@@ -512,15 +570,15 @@ class Kit:
             done.append(f"Removed {name} from {REGISTRY_SOURCE}")
         except (OSError, ValueError) as error:
             failures.append(f"{name}: {REGISTRY_SOURCE}: {error}")
-        self.state.set_on(name)
-        todo: list[str] = []
         homes = [path.removeprefix("~/") for path in member.deployed]
-        try:
-            tracked = self.system.tracked_files(repo)
-            todo += [f"{path}:{number}: {line.strip()}"
-                     for path, number, line, _ in _scan(repo, tracked, moves + targets + homes)]
-        except RuntimeError as error:
-            failures.append(f"{name}: the reference search failed: {error}")
+        todo = [f"{path}:{number}: {line.strip()}"
+                for path, number, line, _ in _scan(repo, tracked, entries + targets + homes)]
+        for entry in entries:
+            folder = target_path(entry)
+            if folder and (repo / ARCHIVE / name / entry).is_dir() \
+                    and self.system.unmanaged(folder, set(managed[entry])):
+                todo.append(f"~/{folder} keeps files that chezmoi does not own. "
+                            "Move them to the Trash if you do not need them.")
         # A program in ~/.local/bin is on the PATH, so a line can name it with no path.
         todo += [f"Search the repository for the command {t.removeprefix('.local/bin/')}. "
                  "kit finds only the lines with its path."

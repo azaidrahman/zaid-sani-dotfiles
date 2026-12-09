@@ -14,6 +14,7 @@ class FakeSystem:
         self.plists = plists or set()
         self.fail = fail or set()
         self.repo = repo
+        self.loose: dict[str, list[str]] = {}   # home folder -> files that chezmoi does not own
         self.calls: list[tuple] = []
 
     def _call(self, method: str, *args):
@@ -61,6 +62,10 @@ class FakeSystem:
 
     def forget_agent(self, label):
         self._call("forget_agent", label)
+
+    def unmanaged(self, folder, managed):
+        # A read, not an action.
+        return [path for path in self.loose.get(folder, []) if path not in managed]
 
     def tracked_files(self, repo):
         # A read, not an action. Each file in the small repository is tracked.
@@ -143,12 +148,15 @@ def test_on_starts_all_but_a_member_that_is_off_alone(tmp_path):
     state = kit.State(tmp_path)
     k = kit.Kit(MEMBERS, state, sys_)
     k.off(); k.off("gamekeys"); sys_.calls.clear()
+    state.set_off("removed")                 # the flag of a member that kit remove removed
     files = sorted(tmp_path.rglob("*"))
     # While kit is off for all, one member that is not core cannot start.
     assert k.on("gamekeys") == ["kit is off for all members. Run: kit on"]
     assert sorted(tmp_path.rglob("*")) == files and sys_.calls == []
     assert k.on() == []
     assert sys_.calls == [("select_profile", "Zaid"), ("km_group", True)]
+    # A global on deletes the stale flag, and keeps the flag of a member.
+    assert sorted(f.name for f in (tmp_path / "off.d").iterdir()) == ["gamekeys"]
     assert k.on("gamekeys") == []
     assert sys_.calls[2:] == [
         ("agent_on", "com.zaid.gamekeys"),
@@ -246,10 +254,16 @@ def test_target_path():
     assert [kit.target_path(s) for s, _ in cases] == [t for _, t in cases]
 
 
+def make_repo(repo: Path, files: dict[str, str]) -> None:
+    for path, text in files.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text)
+
+
 def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, capsys):
     # A small repository: a registry with the members "demo" and "keep",
-    # the file dot_local/bin/executable_demo, a settings template that
-    # names "demo", and an empty .chezmoiremove.
+    # the files of demo (a directory with two files and one program), a
+    # settings template that names "demo", and an empty .chezmoiremove.
     repo = tmp_path / "repo"
     registry = (
         '# The members.\n\n# --- Programs\n\n'
@@ -257,18 +271,19 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
         '[[member]]\nname = "demo"\nabout = "Demo"\nagents = ["com.zaid.demo"]\n'
         'alfred = ["com.zaid.demo"]\nkeys = ["l1 d"]\n'
         'deployed = ["~/Library/LaunchAgents/com.zaid.demo.plist"]\n'
-        'files = ["dot_local/bin/executable_demo"]\n\n'
+        'files = ["dot_config/demo", "dot_local/bin/executable_demo"]\n\n'
         '[[member]]\nname = "keep"\nabout = "Keep"\n'
     )
-    for path, text in {
+    make_repo(repo, {
         "dot_config/kit/registry.toml": registry,
+        "dot_config/demo/a.py": "",
+        "dot_config/demo/private_b.txt": "",
         "dot_local/bin/executable_demo": "#!/bin/sh\n",
         ".chezmoitemplates/claude-settings-stable.json": '{"command": "~/.local/bin/demo"}\n',
         ".chezmoiremove": "",
-    }.items():
-        (repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text(text)
+    })
     sys_ = FakeSystem(plists={"com.zaid.demo"}, repo=repo)
+    sys_.loose = {".config/demo": [".config/demo/a.py", ".config/demo/token"]}
     monkeypatch.setattr(kit, "source_dir", lambda: repo)
     monkeypatch.setattr(kit, "System", lambda: sys_)
     monkeypatch.setattr(kit, "STATE_DIR", tmp_path / "state")
@@ -281,6 +296,10 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
     assert kit.main(["remove", "kit"]) == 2      # kit cannot remove itself
     assert kit.main(["remove", "demx"]) == 2     # an unknown name
     assert kit.main(["remove", "demo"]) == 1     # an empty answer means No
+    # .chezmoiremove is a template of glob patterns.
+    glob = kit.Kit([kit.Member("g", "G", files=["dot_config/a*"])], kit.State(tmp_path), sys_)
+    with pytest.raises(kit.Refused, match="dot_config/a"):
+        glob.check_removable("g", repo)
     assert snapshot() == before and sys_.calls == []
     capsys.readouterr()
 
@@ -289,7 +308,12 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
     assert ("git_mv", "dot_local/bin/executable_demo",
             "archive/kit/demo/dot_local/bin/executable_demo") in sys_.calls
     assert ("trash", "~/Library/LaunchAgents/com.zaid.demo.plist") in sys_.calls
-    assert (repo / ".chezmoiremove").read_text() == "# kit remove demo\n.local/bin/demo\n"
+    # One line for each tracked file, and no line for the directory.
+    assert (repo / ".chezmoiremove").read_text() == (
+        "# kit remove demo\n.config/demo/a.py\n.config/demo/b.txt\n.local/bin/demo\n"
+    )
+    assert ("~/.config/demo keeps files that chezmoi does not own. "
+            "Move them to the Trash if you do not need them.") in lines
     assert [m.name for m in kit.load_registry(repo / "dot_config/kit/registry.toml")] == ["keep"]
     # The edit keeps the other comments and the blank lines between the tables.
     assert (repo / "dot_config/kit/registry.toml").read_text() == (
@@ -301,7 +325,42 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
     assert "Delete the Karabiner key l1 d" in lines
     assert any(line.startswith("Search the repository for the command demo.") for line in lines)
     assert sys_.calls[0] == ("agent_off", "com.zaid.demo")
-    assert sys_.calls[-1] == ("forget_agent", "com.zaid.demo")
+    # The plist goes to the Trash before launchd forgets the label.
+    assert sys_.calls[-2:] == [("trash", "/fake/com.zaid.demo.plist"),
+                               ("forget_agent", "com.zaid.demo")]
+    # The member stays off until chezmoi apply removes its hook and its keys.
+    assert (tmp_path / "state/off.d/demo").exists()
+
+
+def test_remove_continues_after_a_part_failure(tmp_path):
+    repo = tmp_path / "repo"
+    make_repo(repo, {
+        "dot_config/kit/registry.toml":
+            '[[member]]\nname = "demo"\nabout = "Demo"\n'
+            'files = ["dot_local/bin/executable_a", "dot_config/demo"]\n',
+        "dot_local/bin/executable_a": "",
+        "dot_config/demo/x.py": "",
+        ".chezmoiremove": "",
+    })
+    sys_ = FakeSystem(repo=repo)
+    moves = []
+
+    def git_mv(src, dst):
+        moves.append(src)
+        if len(moves) == 2:
+            raise RuntimeError("disk full")
+        FakeSystem.git_mv(sys_, src, dst)
+
+    sys_.git_mv = git_mv
+    members = kit.load_registry(repo / "dot_config/kit/registry.toml")
+    with pytest.raises(kit.RemoveError) as error:
+        kit.Kit(members, kit.State(tmp_path / "state"), sys_).remove("demo", repo)
+    assert "demo is now off. Run kit remove demo again to finish the work." in error.value.lines[-1]
+    lines = kit.Kit(members, kit.State(tmp_path / "state"), sys_).remove("demo", repo)
+    assert "dot_local/bin/executable_a is already in archive/kit/demo" in lines
+    assert (repo / ".chezmoiremove").read_text() == (
+        "# kit remove demo\n.local/bin/a\n.config/demo/x.py\n"
+    )
 
 
 def test_each_custom_program_in_the_repository_is_a_member():
