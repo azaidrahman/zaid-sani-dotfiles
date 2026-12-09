@@ -9,6 +9,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import alarm
 import events
 import mac_channel
 import sessions
@@ -73,6 +74,7 @@ def finish(s: dict, status: str, end_at: datetime, distraction) -> None:
     The row comes first, because it is the record. A failure of the save
     is reported, and the other steps still run.
     """
+    alarm.stop()
     start_at = datetime.fromisoformat(s["start"])
     row = sessions.build_row(s["topic"], start_at, end_at, status, distraction,
                              s.get("source", "live"), s.get("focus", ""),
@@ -182,6 +184,7 @@ def discard(now: datetime | None = None):
     if s is None:
         return None
     now = now or datetime.now()
+    alarm.stop()
     log.info("session discarded: topic=%r", s["topic"])
     events.emit("discarded", s)
     spawn("cal-close", "--start", s["start"], "--end", now.isoformat(),

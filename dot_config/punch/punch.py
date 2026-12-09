@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+import alarm
 import cal
 import keeper
 import lifecycle
@@ -291,6 +292,10 @@ def ui(cmd: str, args: list) -> dict:
         elif cmd == "focus":
             draft, action = panel.refocus(dict(before), s, ctx)
         else:
+            # A key on the score screen shows that the user saw the end of
+            # the timebox, so the alarm stops.
+            if s and s.get("score_due"):
+                alarm.stop()
             draft, action = panel.handle(args[0], args[1:], dict(before), s,
                                          ctx, Engine())
         # The pulse runs each second. Write only a draft that changed.
@@ -321,6 +326,7 @@ def command(argv: list) -> None:
     sub.add_parser("pause")
     sub.add_parser("resume")
     sub.add_parser("off-today")
+    sub.add_parser("alarm-fetch")
     s = sub.add_parser("score")
     s.add_argument("n", type=int, choices=range(1, 11))
     s = sub.add_parser("cal-create")
@@ -348,6 +354,8 @@ def command(argv: list) -> None:
         lifecycle.resume()
     elif a.cmd == "off-today":
         off_today(datetime.now())
+    elif a.cmd == "alarm-fetch":
+        alarm.fetch()
     elif a.cmd == "score":
         lifecycle.score(a.n)
     elif a.cmd == "cal-create":

@@ -5,12 +5,19 @@ from types import SimpleNamespace
 import pytest
 
 import activity
+import alarm
 import events
 import keeper
 import lifecycle
 import mac_channel
 import sessions
 import state
+
+
+@pytest.fixture(autouse=True)
+def no_real_alarm(tmp_path, monkeypatch):
+    """Keep each test away from the alarm of the user."""
+    monkeypatch.setattr(alarm, "PID", tmp_path / "punch-alarm.pid")
 
 
 @pytest.fixture
