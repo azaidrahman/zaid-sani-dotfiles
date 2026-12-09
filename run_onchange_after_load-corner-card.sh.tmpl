@@ -26,6 +26,12 @@ fi
 # players show at the same time.
 launchctl bootout "$DOMAIN/$OLD_LABEL" 2>/dev/null || true
 
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" corner-card 2>/dev/null; then
+  echo "load-corner-card: corner-card is off in kit, the agent is not loaded"
+  exit 0
+fi
+
 # A bootout returns before the agent stops. Wait until launchd forgets the
 # label, or the bootstrap fails with "Input/output error".
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true

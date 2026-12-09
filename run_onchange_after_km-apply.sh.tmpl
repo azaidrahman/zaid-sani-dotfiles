@@ -10,3 +10,10 @@ if ! pgrep -xq "Keyboard Maestro Engine"; then
 fi
 
 "$HOME/.config/keyboardmaestro/bin/km-apply"
+
+# kit: the import can enable the group again. If the member is off, disable the
+# group again. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" keyboard-maestro 2>/dev/null; then
+  osascript -e 'tell application "Keyboard Maestro" to set enabled of macro group "Chezmoi-Managed" to false' ||
+    echo "km-apply: keyboard-maestro is off in kit, but the group could not be disabled" >&2
+fi

@@ -16,6 +16,12 @@ LABEL=com.zaid.bb-prs-warm
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" bb-prs 2>/dev/null; then
+  echo "load-bb-prs-warm: bb-prs is off in kit, the agent is not loaded"
+  exit 0
+fi
+
 # A bootout returns before the agent stops. Wait until launchd forgets the
 # label, or the bootstrap fails with "Input/output error".
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true

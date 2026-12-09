@@ -100,6 +100,13 @@ rm -rf "$APP"
 mv "$APP.new" "$APP"
 
 cp "$DIR/$LABEL.plist" "$PLIST"
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+# The menu does not open either.
+if "$HOME/.local/bin/kit-is-off" gamekeys 2>/dev/null; then
+  echo "install-gamekeys: gamekeys is off in kit, the agent is not loaded"
+  exit 0
+fi
+
 # A bootout sends SIGTERM. The agent selects the main profile again before it
 # stops, so a reinstall never leaves the keybinds off.
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
