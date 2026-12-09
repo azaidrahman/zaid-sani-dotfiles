@@ -33,7 +33,8 @@ that describes it.
 ### `kit off`
 
 Stop all members, but not the core members. `kit off <name>` stops one
-member. kit prints only the failures.
+member. kit prints the failures. `kit off` with no name also prints a note
+about the Claude mods.
 
 ```console
 $ kit off
@@ -42,6 +43,10 @@ $ kit off bb-prs
 ```
 
 For a member that is `absent`, `kit off <name>` only sets the off flag.
+
+The Karabiner profile `Kit off` exists only after the first `chezmoi apply`
+with kit on each Mac. Before that, `kit off` reports a failure for the
+profile, and the keys stay on.
 
 ### `kit on`
 
@@ -116,6 +121,10 @@ file in `~/.local/state/kit/off.d/`. The file `~/.local/state/kit/off` means
 that you ran `kit off` for all members. A hook or a chezmoi script reads
 these files, so a member stays off after `chezmoi apply`.
 
+While a member is off, launchd keeps its LaunchAgent disabled. If a command
+or a menu action of the member starts the agent, it fails with an error from
+launchctl. The error is not a message from kit. Run `kit on <name>` first.
+
 `kit on` with no name removes the file `off`. Then it starts each member that
 has no flag of its own. If the member `karabiner` is on, kit first selects the
 Karabiner profile `Zaid`. A member that you stopped by name stays off until
@@ -133,7 +142,9 @@ member that is no longer in the registry.
   other Mac also uses. Thus a change here can also turn the macros off on the
   other Mac, so kit never changes Keyboard Maestro.
 - The Claude mods. They load when Claude starts, so kit cannot stop them.
-  A bare `kit off` prints a note about this.
+  `kit off` with no name prints a note about this.
+- An open punch session continues. End it first, or let it end. kit does
+  not end a session, because the end of a session writes your log.
 - The commands that you type in a terminal.
 
 To stop a core member, run `kit off <name>`.
@@ -173,12 +184,12 @@ kit is off for all members. Run: kit on
    |---|---|
    | `name` | Required. Use lowercase letters, digits, and hyphens. |
    | `about` | Required. One line about the program. |
-   | `core` | `true` if a bare `kit off` must keep the member on. |
+   | `core` | `true` if `kit off` with no name must keep the member on. |
    | `agents` | The labels of the LaunchAgents. |
    | `apps` | The apps to quit on `off` and to open on `on`. |
    | `processes` | The process names that `off` stops with SIGTERM. |
    | `stop` | The command lines that `off` runs. Use it for a program that has its own stop command. |
-   | `hooks` | The names that the Claude hook script gives to `kit-is-off`. |
+   | `hooks` | The names of the Claude hook scripts: the file name without `executable_` and `.sh`. |
    | `alfred` | The bundle IDs of the Alfred workflows. A bundle ID is the name that identifies a workflow. kit never changes a workflow. |
    | `keys` | The Karabiner keys. `remove` prints them. |
    | `files` | The chezmoi source paths. A directory covers its files. |
@@ -192,7 +203,8 @@ kit is off for all members. Run: kit on
    seconds.
 
 2. If the program is a Claude hook, add this guard near the top of the script.
-   Use the name from `hooks` in place of `<name>`.
+   Use the member name in place of `<name>`. `kit-is-off` reads the flag of
+   the member, so the guard must give the member name.
 
    ```bash
    # kit: do nothing while this member is off. See ~/.config/kit/README.md.
@@ -229,8 +241,13 @@ kit is off for all members. Run: kit on
    cd dot_config/kit && uv run --managed-python --quiet --with pytest pytest -q
    ```
 
-The first `chezmoi apply` after a change to a guarded script runs that script
-again.
+## The first `chezmoi apply` after an update of kit
+
+chezmoi runs a `run_onchange_` script again when the text of the script
+changes. An update of kit can change the guard of a script. Thus the first
+`chezmoi apply` after the update runs each changed script again. If the
+member of a script is on, its LaunchAgent loads again. The helper of
+op-sa-window then starts with no tokens, so run `op-sa unlock` after the apply.
 
 ## What `kit check` finds
 
@@ -239,6 +256,8 @@ again.
 - A file in the repository with a name like `com.zaid.<label>.plist` where no
   member has the LaunchAgent `<label>`.
 - A Claude hook that the Claude settings name, where no member has the hook.
+- A hook script in `files` with a guard line that does not give the member
+  name to `kit-is-off`.
 - A directory in `dot_claude/mods/` that no member lists.
 - A file in `dot_local/bin/` or `dot_local/shims/` that no member lists. The
   check does not read `dot_local/bin/tests/`.
@@ -283,6 +302,11 @@ and `registry.toml`. kit does not edit the Claude settings template,
 `.chezmoiignore`, a `run_*` script, or the Karabiner configuration. kit
 prints the lines that name the member, and you fix them. kit never makes a
 commit.
+
+`kit remove` cleans only this Mac. On another Mac, the plists that a script
+copied stay, and the agents that launchd loaded keep running. On that Mac,
+unload each agent with `launchctl bootout`, and move its plist to the Trash.
+`kit check` on that Mac reports each plist that stays.
 
 The next `chezmoi apply` deletes for good the deployed files that
 `.chezmoiremove` lists. The source of each file stays in

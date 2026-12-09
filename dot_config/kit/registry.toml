@@ -6,7 +6,9 @@
 #   stop       commands that "kit off" runs, for a program with its own stop
 #              command. They run after the apps quit, before the processes stop.
 #   processes  process names. "kit off" sends SIGTERM to them.
-#   hooks      names that kit-is-off checks in a Claude hook
+#   hooks      names of Claude hook scripts: the file name without executable_
+#              and .sh. The guard line in each script gives the member name to
+#              kit-is-off. "kit check" fails if it does not.
 #   alfred     Alfred workflow bundle IDs, for "ls", "check" and "remove" only.
 #              "kit off" never changes a workflow.
 #   keys       Karabiner keys, for removal only
