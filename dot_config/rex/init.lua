@@ -113,6 +113,9 @@ rex.bind("ctrl+space>shift+z", "zoom_pane")
 -- puts the pane back, so that the pane does not close by mistake (zen.lua).
 rex.bind("cmd+w", "close_or_leave_zen")
 
+-- cmd+1: move the current tab out into a new window of the app.
+rex.bind("cmd+1", "tab_to_new_window")
+
 -- Actions --------------------------------------------------------------------
 
 -- client_action defines an action that asks the app to run one of its own
@@ -143,6 +146,13 @@ client_action({
   description = "Show the previous tab in the session.",
   keywords = "tab window previous",
 }, "client.tab.previous")
+
+client_action({
+  name = "tab_to_new_window",
+  title = "Move Tab to New Window",
+  description = "Move the current tab into a new window of the app.",
+  keywords = "tab window move new detach",
+}, "client.tab.move_to_new_window")
 
 client_action({
   name = "toggle_sidebar",
