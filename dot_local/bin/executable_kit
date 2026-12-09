@@ -1,0 +1,4 @@
+#!/bin/bash
+# Run kit, the switch for the custom programs of this Mac.
+# The program is in ~/.config/kit/kit.py. Chezmoi deploys it from dot_config/kit.
+exec uv run --managed-python --quiet "$HOME/.config/kit/kit.py" "$@"

@@ -1,0 +1,19 @@
+# The members of kit. Each custom program is one [[member]] table.
+# All fields except `name` and `about` are optional.
+
+[[member]]
+name = "punch"
+about = "Timebox sessions, the keeper, and the panel"
+agents = ["com.zaid.punch"]          # LaunchAgent labels
+alfred = ["com.zaid.punch"]          # Alfred workflow bundle IDs, for removal only
+deployed = [                         # home paths that chezmoi does not own
+  "~/Library/LaunchAgents/com.zaid.punch.plist",
+]
+keys = ["l1 w"]                      # Karabiner keys, for removal only
+files = [                            # chezmoi source paths, for removal
+  "dot_config/punch",
+  "dot_local/bin/executable_punch-panel",
+  "dot_local/share/punch",
+  "run_onchange_install-punch-agent.sh.tmpl",
+  "run_onchange_after_link-punch-alfredui.sh.tmpl",
+]
