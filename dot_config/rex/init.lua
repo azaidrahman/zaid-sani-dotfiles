@@ -66,6 +66,10 @@ rex.bind("ctrl+space>b", "toggle_hold")
 -- prefix+e: review the changes of a git worktree in tuicr (diff_review.lua).
 rex.bind("ctrl+space>e", "diff_review")
 
+-- prefix+t: pick a .md file that the focused pane mentions, then open it in
+-- nvim with MarkdownPreview (md_preview.lua). tmux uses prefix+) for this.
+rex.bind("ctrl+space>t", "md_preview")
+
 -- prefix+c: copy text from the focused pane with vim keys (copy_mode.lua).
 rex.bind("ctrl+space>c", "copy_mode")
 
@@ -194,6 +198,7 @@ require("closed_tabs")
 require("restart_claude")
 require("hold")
 require("diff_review")
+require("md_preview")
 require("tab_picker")
 require("commit_draft")
 require("bb_prs")
