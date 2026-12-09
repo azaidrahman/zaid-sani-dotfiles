@@ -108,6 +108,12 @@ kit runs them. The member `ytm` stops the focus sound this way. A member with
 `processes` has process names. kit asks each process to stop with the signal
 SIGTERM.
 
+The menu apps of the members `gamekeys` and `displayctl` are login items, so
+they open at each login. Each app reads the off flags when it opens. If its
+member is off, the app closes at once. Thus the member stays off after a
+login. The LaunchAgents need no check, because launchd does not start a
+disabled agent. `kit on <name>` removes the flag first, then opens the app.
+
 kit keeps one off flag for each member that you stop by name. The flag is a
 file in `~/.local/state/kit/off.d/`. The file `~/.local/state/kit/off` means
 that you ran `kit off` for all members. A hook or a chezmoi script reads

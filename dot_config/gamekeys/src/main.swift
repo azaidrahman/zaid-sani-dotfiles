@@ -789,7 +789,20 @@ private func registerLoginItemOnce() {
     }
 }
 
+// kit stops the custom programs of this Mac. See ~/.config/kit/README.md.
+// The app is a login item, so it opens again at each login. While the member
+// is off in kit, the app must close at once. This check is the same as the
+// helper `kit-is-off`.
+private func kitIsOff(_ member: String) -> Bool {
+    let custom = ProcessInfo.processInfo.environment["KIT_STATE_DIR"] ?? ""
+    let dir = custom.isEmpty ? NSHomeDirectory() + "/.local/state/kit" : custom
+    let files = FileManager.default
+    return files.fileExists(atPath: dir + "/off") || files.fileExists(atPath: dir + "/off.d/" + member)
+}
+
 private func runMenu() -> Never {
+    // kit: the member is off, so do not show the menu. Do this before all else.
+    if kitIsOff("gamekeys") { exit(0) }
     logName = "gamekeys menu"
     // An app that LaunchServices opens has no stderr. Send it to the log of the
     // agent, so both write one record.
