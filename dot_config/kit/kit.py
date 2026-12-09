@@ -844,6 +844,7 @@ def main(argv: list[str] | None = None) -> int:
         print_rows(kit.rows())
         return 0
     if args.command == "check":
+        print(f"kit check: registry {registry}, repository {repo}", file=sys.stderr)
         problems = check_repo(members, repo) + check_mac(members, kit.system)
         for problem in problems:
             print(problem)
