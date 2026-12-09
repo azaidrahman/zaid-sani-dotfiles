@@ -113,6 +113,10 @@ rex.bind("ctrl+space>shift+z", "zoom_pane")
 -- puts the pane back, so that the pane does not close by mistake (zen.lua).
 rex.bind("cmd+w", "close_or_leave_zen")
 
+-- prefix+!: move the focused pane into a new tab, as tmux prefix+! breaks a
+-- pane out into a new window.
+rex.bind("ctrl+space>shift+1", "pane_to_new_tab")
+
 -- Actions --------------------------------------------------------------------
 
 -- client_action defines an action that asks the app to run one of its own
@@ -143,6 +147,13 @@ client_action({
   description = "Show the previous tab in the session.",
   keywords = "tab window previous",
 }, "client.tab.previous")
+
+client_action({
+  name = "pane_to_new_tab",
+  title = "Move Pane to New Tab",
+  description = "Move the focused pane into a new tab of the session.",
+  keywords = "pane tab move new break out",
+}, "pane.move_to_new_tab")
 
 client_action({
   name = "toggle_sidebar",
