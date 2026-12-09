@@ -35,6 +35,8 @@ ALFRED_WORKFLOWS = Path.home() / "Documents/alfred-sync/Alfred.alfredpreferences
 CHEZMOI_SOURCE = Path.home() / ".local/share/chezmoi"
 CLAUDE_SETTINGS = ".chezmoitemplates/claude-settings-stable.json"
 OWN_PREFIX = "com.zaid."
+# launchd gives com.zaid.displayctl 20 seconds to stop (ExitTimeOut), so wait longer.
+AGENT_STOP_SECONDS = 25
 # Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path that exists.
 KARABINER_CLIS = [
     "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
@@ -216,10 +218,10 @@ class System:
         domain = f"gui/{os.getuid()}/{label}"
         self._check("launchctl", "disable", domain)
         self._run("launchctl", "bootout", domain)
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + AGENT_STOP_SECONDS
         while self._loaded(label):
             if time.monotonic() > deadline:
-                raise RuntimeError(f"{label} is still loaded after 5 seconds")
+                raise RuntimeError(f"{label} is still loaded after {AGENT_STOP_SECONDS} seconds")
             time.sleep(0.2)
 
     def agent_on(self, label: str) -> None:
@@ -630,12 +632,19 @@ def _covered(path: str, entries: set[str]) -> bool:
     return any(path == e or path.startswith(e.rstrip("/") + "/") for e in entries)
 
 
+def _hook_name(path: str) -> str:
+    """Return the hook name of a script path: the file name without executable_, .tmpl and .sh."""
+    name = path.rsplit("/", 1)[-1].removeprefix("executable_")
+    return name.removesuffix(".tmpl").removesuffix(".sh")
+
+
 def check_repo(members: list[Member], repo: Path) -> list[str]:
     """Return one line for each problem in the repository.
 
     A problem is a program that no member lists, a path that two members hold,
-    a files entry that does not exist, or a line that names a path that is
-    now only under archive/kit/. paths.scan gives the matching rule of the last one.
+    a files entry that does not exist, a hook script with a guard line that
+    does not name its member, or a line that names a path that is now only
+    under archive/kit/. paths.scan gives the matching rule of the last one.
     """
     agents = {label for m in members for label in m.agents}
     hooks = {hook for m in members for hook in m.hooks}
@@ -662,8 +671,7 @@ def check_repo(members: list[Member], repo: Path) -> list[str]:
     named = set(re.findall(r"\.claude/hooks/([\w.-]+?)\.sh\b", text))
     for path in paths:
         if path.startswith("dot_claude/hooks/"):
-            hook = path.rsplit("/", 1)[-1].removeprefix("executable_")
-            hook = hook.removesuffix(".tmpl").removesuffix(".sh")
+            hook = _hook_name(path)
             if hook in named and hook not in hooks:
                 problems.append(f"{path}: no member has the hook {hook}")
     mods = sorted({"/".join(p.split("/")[:3]) for p in paths
@@ -679,6 +687,13 @@ def check_repo(members: list[Member], repo: Path) -> list[str]:
         for entry in member.files:
             if not (repo / entry).exists():
                 problems.append(f"{member.name}: the file {entry} does not exist")
+        # kit-is-off reads the flag of the member, so the guard line must give the member name.
+        guard = re.compile(r'kit-is-off"\s+(--core\s+)?' + re.escape(member.name) + r"(?![\w-])")
+        for entry in member.files:
+            script = repo / entry
+            if _hook_name(entry) in member.hooks and script.is_file() \
+                    and not guard.search(script.read_text(errors="replace")):
+                problems.append(f"{entry}: the kit guard line does not name the member {member.name}")
     owners = {}
     for top, name in archived_paths(repo).items():
         owners[top] = name

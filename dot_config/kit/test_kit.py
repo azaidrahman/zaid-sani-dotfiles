@@ -204,7 +204,9 @@ def test_check_repo_names_each_program_that_no_member_has(tmp_path):
         "dot_config/b/src/b.swift": "",
         "dot_local/bin/executable_b": "",
         "dot_local/bin/tests/test-b.sh": "",
-        "dot_claude/hooks/executable_c.sh": "",
+        # The guard of a core hook has --core. The guard still names the member.
+        "dot_claude/hooks/executable_c.sh":
+            'if "$HOME/.local/bin/kit-is-off" --core c 2>/dev/null; then exit 0; fi\n',
         ".chezmoitemplates/claude-settings-stable.json":
             '{"command": "bash ~/.claude/hooks/c.sh"} {"command": "bash ~/.claude/hooks/h.sh"}',
         "archive/com.zaid.old.plist": "",
@@ -216,12 +218,15 @@ def test_check_repo_names_each_program_that_no_member_has(tmp_path):
     covering = [
         kit.Member("b", "B", agents=["com.zaid.b"],
                    files=["dot_config/b", "dot_local/bin/executable_b"]),
-        kit.Member("c", "C", hooks=["c"]),
+        kit.Member("c", "C", hooks=["c"], files=["dot_claude/hooks/executable_c.sh"]),
     ]
     # Table: (extra file, extra member, the file that the one problem names)
     cases = [
         ("private_Library/LaunchAgents/com.zaid.x.plist.tmpl", None, "com.zaid.x.plist.tmpl"),
         ("dot_claude/hooks/executable_h.sh", None, "executable_h.sh"),
+        ("dot_claude/hooks/executable_h.sh",
+         kit.Member("h", "H", hooks=["h"], files=["dot_claude/hooks/executable_h.sh"]),
+         "executable_h.sh: the kit guard line does not name the member h"),
         ("dot_local/bin/executable_tool", None, "executable_tool"),
         ("dot_config/app/src/main.swift", None, "main.swift"),
         (None, kit.Member("d", "D", files=["dot_local/bin/executable_gone"]), "executable_gone"),
