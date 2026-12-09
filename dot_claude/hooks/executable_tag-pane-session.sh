@@ -29,6 +29,10 @@
 # weight — the last completed turn is already on disk when the machine dies.
 #
 # Idempotent: every event just overwrites.
+
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" tag-pane-session 2>/dev/null; then exit 0; fi
+
 set -euo pipefail
 
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/tmux-lib.sh"

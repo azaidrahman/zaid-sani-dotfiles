@@ -71,6 +71,9 @@ mv "$APP.new" "$APP"
 
 # The first start adds the app to the login items. After that, only open the
 # app when it ran before, so that a quit in the menu holds.
-if $first_install || $was_running; then
+# kit: if the member is off, do not open the app. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" displayctl 2>/dev/null; then
+  echo "build-displayctl: displayctl is off in kit, the app does not open"
+elif $first_install || $was_running; then
   open -g "$APP"
 fi

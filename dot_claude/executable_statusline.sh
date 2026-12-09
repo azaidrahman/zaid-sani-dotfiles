@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code status line: pills for vim mode, model, effort, cost, rate limits,
 # ctx and session id   …   workbench pill (right-aligned to the terminal edge)
+
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" statusline 2>/dev/null; then exit 0; fi
+
 input=$(cat)
 
 # ── Palette ────────────────────────────────────────────────────────────────────

@@ -11,6 +11,12 @@ exit 0
 {{ end -}}
 
 cp ~/.config/displayctl/com.zaid.displayctl.plist ~/Library/LaunchAgents/
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" displayctl 2>/dev/null; then
+  echo "install-displayctl-agent: displayctl is off in kit, the agent is not loaded"
+  exit 0
+fi
+
 # A bootout sends SIGTERM. The agent turns the built-in display back on before
 # it stops, so a reinstall never leaves the panel off.
 launchctl bootout gui/$(id -u)/com.zaid.displayctl 2>/dev/null || true

@@ -11,6 +11,12 @@ set -euo pipefail
 KARABINER_JSON="$HOME/.config/karabiner/karabiner.json"
 APPLE_JSON="$HOME/.config/karabiner/data/devices_apple.json"
 HOST_JSON="$HOME/.config/karabiner/data/devices_$(hostname -s).json"
+# Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path
+# that is executable. The old path is for an older Karabiner-Elements.
+KARABINER_CLI="/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli"
+if [ ! -x "$KARABINER_CLI" ]; then
+  KARABINER_CLI="/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+fi
 
 if [ ! -f "$KARABINER_JSON" ]; then
   cat > "$KARABINER_JSON" <<'EOF'
@@ -110,10 +116,31 @@ for p in k["profiles"]:
         p["devices"] = json.loads(json.dumps(game_devices))
         p["virtual_hid_keyboard"] = game["virtual_hid_keyboard"]
 
+# kit: `kit off` and `kit off karabiner` select the "Kit off" profile. It has
+# no complex rules, so no key starts a HUD or a script. It keeps all device
+# settings of the main profile, with the remaps of the mouse buttons.
+# karabiner.edn does not name it, so goku does not change it. This step makes
+# it again on each run and keeps its old "selected" value. See
+# ~/.config/kit/README.md.
+old_kit_off = next((p for p in k["profiles"] if p.get("name") == "Kit off"), {})
+kit_off = {
+    "name": "Kit off",
+    "selected": old_kit_off.get("selected", False),
+    "complex_modifications": {"rules": []},
+    "devices": json.loads(json.dumps(list(merged.values()))),
+    "virtual_hid_keyboard": main.get("virtual_hid_keyboard", {"keyboard_type_v2": "ansi"}),
+}
+k["profiles"] = [p for p in k["profiles"] if p.get("name") != "Kit off"] + [kit_off]
+
 with open(karabiner_path, "w") as f:
     json.dump(k, f, indent=2)
     f.write("\n")
 PYEOF
+
+# kit: goku selects no profile, but keep the off state certain.
+if "$HOME/.local/bin/kit-is-off" karabiner 2>/dev/null; then
+  "$KARABINER_CLI" --select-profile "Kit off" || true
+fi
 
 # Compile the key search HUD, so the first hotkey press does not wait for it.
 # The launcher compiles it too, if this step is skipped.

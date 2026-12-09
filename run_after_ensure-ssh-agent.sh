@@ -13,5 +13,11 @@ plist="$HOME/Library/LaunchAgents/com.zaid.ssh-agent.plist"
 domain="gui/$(id -u)"
 launchctl print "$domain/com.zaid.ssh-agent" >/dev/null 2>&1 && exit 0
 
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" --core ssh-agent 2>/dev/null; then
+  echo "ensure-ssh-agent: ssh-agent is off in kit, the agent is not loaded"
+  exit 0
+fi
+
 launchctl bootstrap "$domain" "$plist" 2>/dev/null ||
   echo "warning: could not bootstrap com.zaid.ssh-agent" >&2

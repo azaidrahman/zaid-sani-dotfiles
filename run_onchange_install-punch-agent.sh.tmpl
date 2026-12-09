@@ -2,5 +2,10 @@
 # plist hash: {{ include "dot_config/punch/com.zaid.punch.plist.tmpl" | sha256sum }}
 set -e
 cp ~/.config/punch/com.zaid.punch.plist ~/Library/LaunchAgents/
+# kit: the member is off, so do not load the agent. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" punch 2>/dev/null; then
+  echo "install-punch-agent: punch is off in kit, the agent is not loaded"
+  exit 0
+fi
 launchctl bootout gui/$(id -u)/com.zaid.punch 2>/dev/null || true
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.zaid.punch.plist

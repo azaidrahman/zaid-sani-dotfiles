@@ -60,3 +60,28 @@ directory of the tool. For example, disabled nvim plugins go to
 
 If a target file must go away from the home directory, add its path to
 `.chezmoiremove`.
+
+## kit: the tag for custom programs
+
+Each custom program in this repository is a member of kit. `kit off` stops
+all members that are not core. `kit remove <name>` removes one member.
+
+When you add a program, do these steps:
+
+1. Add a `[[member]]` table to `dot_config/kit/registry.toml`. List each
+   file of the program in `files`.
+2. If the program is a Claude hook, add the guard line to the script. If a
+   chezmoi script loads a LaunchAgent, add the guard block. Both use the
+   helper `kit-is-off`. For the text of each, see `dot_config/kit/README.md`.
+3. Run the check, then the tests, from the checkout that you edit. The
+   command `kit` uses the deployed registry, so it does not see your change.
+
+   ```bash
+   cd dot_config/kit && uv run --managed-python --quiet kit.py check
+   cd dot_config/kit && uv run --managed-python --quiet --with pytest pytest -q
+   ```
+
+   Both fail if a program is not a member. The first line of the check shows
+   which registry and which repository it used.
+
+Plain configuration is not a member: tmux, zsh, AeroSpace, nvim.
