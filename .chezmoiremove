@@ -136,3 +136,7 @@ tests/test-omp.zsh
 Library/LaunchAgents/com.zaid.ytm-mini.plist
 .config/karabiner/src/ytm-mini.swift
 .config/karabiner/scripts/ytm-mini
+# The AeroSpace monitor watcher did not work. Its code is in
+# archive/aerospace-monitor-watch.
+.local/bin/aerospace-monitor-watch
+Library/LaunchAgents/com.zaid.aerospace-monitor-watch.plist
