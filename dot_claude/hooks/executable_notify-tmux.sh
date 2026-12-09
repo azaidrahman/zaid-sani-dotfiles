@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code notification hook — dispatched by event name ($1).
 # Wired from ~/.claude/settings.json Notification/Stop/UserPromptSubmit hooks.
+
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" notify-tmux 2>/dev/null; then exit 0; fi
+
 set -u
 
 EVENT="${1:-}"

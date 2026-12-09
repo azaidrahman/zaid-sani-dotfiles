@@ -1,0 +1,28 @@
+#!/bin/bash
+# Tell if kit stopped a program.
+#
+# Usage: kit-is-off [--core] <name>
+# Exit code 0 if the member <name> is off. Exit code 1 if it is not.
+#
+# Kit keeps its state in ${KIT_STATE_DIR:-$HOME/.local/state/kit}.
+# - The file "off" means kit stopped all members.
+# - The file "off.d/<name>" means kit stopped one member.
+# With --core, the file "off" does not count. Only "off.d/<name>" counts.
+#
+# The hooks of Claude Code call this helper on each event. It uses only
+# built-in commands of bash, and it starts no other process.
+
+core=0
+if [[ ${1:-} == --core ]]; then
+  core=1
+  shift
+fi
+
+name="${1:-}"
+[[ -n $name ]] || exit 1
+
+dir="${KIT_STATE_DIR:-$HOME/.local/state/kit}"
+
+[[ -e $dir/off.d/$name ]] && exit 0
+((core == 0)) && [[ -e $dir/off ]] && exit 0
+exit 1

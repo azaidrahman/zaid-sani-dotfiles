@@ -3,6 +3,9 @@
 # through common read-only filters (jq, grep, head, etc.).
 # PreToolUse hook for Bash tool.
 
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" allow-readonly 2>/dev/null; then exit 0; fi
+
 CMD=$(jq -r '.tool_input.command // ""')
 
 allow() {

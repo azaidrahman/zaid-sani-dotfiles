@@ -24,6 +24,10 @@
 # The hook is connected to Stop. It does nothing outside Rex. It also does
 # nothing in tmux, because a tmux server that started in a Rex pane gives the
 # REX_* variables of that pane to all of its panes.
+
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" rex-tab-title 2>/dev/null; then exit 0; fi
+
 set -u
 
 [ -n "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ] && [ -z "${TMUX:-}" ] || exit 0

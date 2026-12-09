@@ -29,6 +29,10 @@
 #
 # The hook never blocks the session. On any problem it writes a warning to
 # stderr and exits 0.
+
+# kit: do nothing while this member is off. See ~/.config/kit/README.md.
+if "$HOME/.local/bin/kit-is-off" lesson-log 2>/dev/null; then exit 0; fi
+
 set -u
 
 LINK="$HOME/.config/lesson-log"
