@@ -176,6 +176,56 @@ fails with this text. Run `kit on` with no name.
 kit is off for all members. Run: kit on
 ```
 
+## The Alfred list
+
+The Alfred workflow "kit" shows each member and its state. Type the keyword
+`kit` in Alfred.
+
+| Key | Result |
+|---|---|
+| Enter on a member | Turn the member off or on. |
+| Tab on a member | Open the page of the member. |
+| Enter on the first row | Turn all members off or on. |
+
+- Before kit turns all members off, the list asks one more time.
+- A core member has a lock. The list cannot turn it off.
+- If all members are off, only the first row turns them on.
+- If a command fails, Alfred shows the failure as a notification.
+
+The page of a member shows these rows:
+
+- the switch of the member
+- each action in the `actions` field of the member
+- each keyword of its Alfred workflows. Enter opens Alfred with that keyword.
+- "Show the files in Finder"
+
+Each member has an icon. The list uses the first of these that exists:
+
+1. the `icon` field of the member. The value is the path of an app or of an
+   image.
+2. the image `icons/<name>.png` in the directory of kit
+3. the first app of the member
+4. the icon of its first Alfred workflow
+5. `icons/default.png`, a grey circle
+
+To give a member its own image, add a PNG file with the name of the member
+to `dot_config/kit/icons`.
+
+To add an action, add a line to `actions` in the registry:
+
+```toml
+actions = ["Open the log | open ~/Library/Logs/gamekeys.log"]
+```
+
+The text before `|` is the label. The text after it is the command. A shell
+runs the command.
+
+`kit off` never changes an Alfred workflow, so the list works while all
+members are off. It is a second way back.
+
+The workflow is in the Alfred sync folder, not in this repository. Its two
+scripts run `kit alfred <text>` and `kit do <row>`.
+
 ## Add a member
 
 1. Add a `[[member]]` table to `registry.toml`. Use these fields.

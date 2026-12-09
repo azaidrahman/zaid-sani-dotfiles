@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+import alfred
 import kit
 
 
@@ -46,6 +47,24 @@ class FakeSystem:
 
     def run_stop(self, command):
         self._call("run_stop", command)
+
+    def run_action(self, command):
+        self._call("run_action", command)
+
+    def alfred_keywords(self, bundle_id):
+        return ["gm"]
+
+    def alfred_icon(self, bundle_id):
+        return "/workflows/game/icon.png"
+
+    def member_image(self, name):
+        return f"/icons/{name}.png" if name in ("own", "default") else None
+
+    def alfred_search(self, text):
+        self._call("alfred_search", text)
+
+    def reveal(self, path):
+        self._call("reveal", path)
 
     def git_mv(self, src, dst):
         self._call("git_mv", src.relative_to(self.repo).as_posix(),
@@ -468,3 +487,83 @@ def test_each_custom_program_in_the_repository_is_a_member():
     repo = Path(__file__).resolve().parents[2]
     members = kit.load_registry(repo / "dot_config/kit/registry.toml")
     assert kit.check_repo(members, repo) == []
+
+
+def alfred_kit(tmp_path, fail=None):
+    members = [
+        kit.Member(name="git-sign", about="Sign commits", core=True),
+        kit.Member(name="game", about="Game keys", agents=["com.zaid.game"],
+                   alfred=["com.zaid.game"], files=["dot_config/game"],
+                   actions=["Open the log | open ~/game.log"]),
+        kit.Member(name="other", about="Not here", agents=["com.zaid.other"]),
+        kit.Member(name="tabs", about="Find tabs"),
+    ]
+    system = FakeSystem(plists={"com.zaid.game"}, fail=fail)
+    return kit.Kit(members, kit.State(tmp_path / "state"), system)
+
+
+def test_the_alfred_list_shows_each_page(tmp_path):
+    k = alfred_kit(tmp_path)
+    repo = Path("/repo")
+
+    def rows(query):
+        found = alfred.items(k, query, k.system, repo)["items"]
+        return [(row["title"], row.get("arg"), row.get("autocomplete")) for row in found]
+
+    k.state.set_off("tabs")
+    # The first row asks before it stops all members. Off comes first, and core comes last.
+    assert rows("") == [
+        ("🟢 kit is on", None, "all:"),
+        ("🔴 tabs", "toggle:tabs", "tabs:"),
+        ("🟢 game", "toggle:game", "game:"),
+        ("⚪ other", None, "other:"),
+        ("🔒 git-sign", None, "git-sign:"),
+    ]
+    assert rows("GAME") == [("🟢 game", "toggle:game", "game:")]
+    assert rows("zzz")[0][1] is None
+    assert rows("all:")[0][:2] == ("Turn all 3 members off", "all:off")
+    assert rows("game:") == [
+        ("🟢 Turn game off", "toggle:game", None),
+        ("Open the log", "act:game:0", None),
+        ("Open the Alfred keyword “gm”", "kw:gm", None),
+        ("Show the files in Finder", "show:game", None),
+    ]
+    assert rows("game:log") == [("Open the log", "act:game:0", None)]
+    # Table: (member, icon). The order is: icon, own image, app, workflow, default.
+    icons = [
+        (kit.Member(name="own", about="", icon="~/a.png", apps=["/A.app"]),
+         {"path": str(Path.home() / "a.png")}),
+        (kit.Member(name="own", about="", apps=["/A.app"]), {"path": "/icons/own.png"}),
+        (kit.Member(name="a", about="", apps=["/A.app"], alfred=["x"]),
+         {"type": "fileicon", "path": "/A.app"}),
+        (kit.Member(name="a", about="", alfred=["x"]), {"path": "/workflows/game/icon.png"}),
+        (kit.Member(name="a", about="", agents=["l"]), {"path": "/icons/default.png"}),
+    ]
+    for member, icon in icons:
+        assert alfred.member_icon(member, k.system) == icon, member
+    # While all members are off, only the first row turns them on.
+    k.state.set_off(None)
+    assert rows("")[0] == ("🔴 All members are off", "all:on", None)
+    assert rows("game")[0][1] is None
+    assert rows("all:")[0][1] == "all:on"
+
+
+def test_an_alfred_row_runs_one_command(tmp_path):
+    # Table: (row, calls)
+    cases = [
+        ("toggle:game", [("agent_off", "com.zaid.game"), ("alfred_search", "kit ")]),
+        ("toggle:game", [("agent_on", "com.zaid.game"), ("alfred_search", "kit ")]),
+        ("act:game:0", [("run_action", "open ~/game.log")]),
+        ("kw:gm", [("alfred_search", "gm ")]),
+        ("show:game", [("reveal", "/repo/dot_config/game")]),
+        ("all:off", [("agent_off", "com.zaid.game"), ("alfred_search", "kit ")]),
+        ("all:on", [("agent_on", "com.zaid.game"), ("alfred_search", "kit ")]),
+    ]
+    k = alfred_kit(tmp_path)
+    for row, calls in cases:
+        k.system.calls.clear()
+        assert alfred.do(k, row, Path("/repo")) == [], row
+        assert k.system.calls == calls, row
+    assert alfred.do(k, "what", Path("/repo")) == ["kit: unknown row 'what'"]
+    failed = alfred_kit(tmp_path / "fail", fail={"run_action"})
+    assert "run_action failed" in alfred.do(failed, "act:game:0", Path("/repo"))[0]
