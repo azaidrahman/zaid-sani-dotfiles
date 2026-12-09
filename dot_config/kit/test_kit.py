@@ -96,6 +96,7 @@ def test_ls_shows_the_state_and_the_kinds(tmp_path):
         kit.Member("ssh-agent", "Agent", agents=["com.zaid.ssh-agent"], core=True),
         kit.Member("gone", "Not here", agents=["com.zaid.gone"]),
         kit.Member("awake", "Keep awake", files=["dot_local/bin/executable_awake"]),
+        kit.Member("ytm", "Music", alfred=["com.zaid.ytm"], stop=["~/.local/bin/ytm-focus stop"]),
     ]
     state = kit.State(tmp_path)
     state.set_off(None)
@@ -105,6 +106,7 @@ def test_ls_shows_the_state_and_the_kinds(tmp_path):
         ("ssh-agent", "on", "agent"),      # core: the global file skips it
         ("gone", "absent", "agent"),
         ("awake", "off", "script"),
+        ("ytm", "off", "stop,alfred"),
     ]
 
 
@@ -299,6 +301,7 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
         "dot_local/bin/executable_demo": "#!/bin/sh\n",
         ".chezmoitemplates/claude-settings-stable.json": '{"command": "~/.local/bin/demo"}\n',
         ".chezmoiremove": "",
+        ".chezmoiignore": ".config/demo/**/*.log\n",
     })
     sys_ = FakeSystem(plists={"com.zaid.demo"}, repo=repo)
     sys_.loose = {".config/demo": [".config/demo/a.py", ".config/demo/token"]}
@@ -341,6 +344,7 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
         '# The members.\n\n# --- Programs\n\n[[member]]\nname = "keep"\nabout = "Keep"\n'
     )
     assert any("claude-settings-stable.json:" in line for line in lines)
+    assert ".chezmoiignore:1: .config/demo/**/*.log" in lines   # names the directory only
     assert not any(line.startswith((".chezmoiremove", "dot_config/kit/")) for line in lines)
     assert "Delete the Alfred workflow com.zaid.demo in Alfred" in lines
     assert "Delete the Karabiner key l1 d" in lines

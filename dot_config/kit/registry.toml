@@ -98,7 +98,10 @@ name = "punch"
 about = "Timebox sessions, the keeper, and the panel"
 agents = ["com.zaid.punch"]
 alfred = ["com.zaid.punch"]
-deployed = ["~/Library/LaunchAgents/com.zaid.punch.plist"]
+deployed = [
+  "~/Library/LaunchAgents/com.zaid.punch.plist",
+  "/Users/Shared/punch.alfredui",
+]
 keys = ["l1 w"]
 files = [
   "dot_config/punch",

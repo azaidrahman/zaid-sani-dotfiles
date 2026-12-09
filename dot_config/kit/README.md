@@ -73,7 +73,7 @@ Remove one member. See "Remove a member" below.
 $ kit remove demo
 Remove demo? [y/N] y
 Moved dot_local/bin/executable_demo to archive/kit/demo/dot_local/bin/executable_demo
-Added 1 target paths to .chezmoiremove
+Added 1 target path to .chezmoiremove
 Removed demo from dot_config/kit/registry.toml
 Fix each line below. Then run chezmoi apply and kit check.
 Search the repository for the command demo. kit finds only the lines with its path.
@@ -99,14 +99,11 @@ The kinds in the output of `kit ls` tell what `kit off` does for a member.
 | agent | Disables the LaunchAgent and unloads it. |
 | app | Quits the app. |
 | karabiner | Selects the Karabiner profile `Kit off`. |
+| stop | Runs the stop commands of the member. The member `ytm` stops the focus sound this way. |
+| process | Asks each process to stop with the signal SIGTERM. |
 | hook | The Claude hook exits at once, and does nothing. |
 | alfred | Nothing. The workflow stays on. |
 | script | Nothing. |
-
-Two more fields have an action. A member with `stop` has command lines, and
-kit runs them. The member `ytm` stops the focus sound this way. A member with
-`processes` has process names. kit asks each process to stop with the signal
-SIGTERM.
 
 The menu apps of the members `gamekeys` and `displayctl` are login items, so
 they open at each login. Each app reads the off flags when it opens. If its

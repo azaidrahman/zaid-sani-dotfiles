@@ -5,8 +5,10 @@
 """kit: one switch for the custom programs of this Mac.
 
 Each custom program is a member of kit. The registry lists the members.
-The state directory records which members are off. The System class is the
-only code that touches the Mac, so the tests can replace it.
+The state directory records which members are off. The System class runs each
+command, moves each path to the Trash, and reads the Mac, so the tests can
+replace it. Other code writes files directly: State writes the off flags, and
+kit remove edits .chezmoiremove and the registry.
 """
 import argparse
 import os
@@ -180,7 +182,7 @@ class State:
 
 
 class System:
-    """The only code that touches the Mac."""
+    """The commands and the reads that touch the Mac. The tests replace this class."""
 
     def agent_plist(self, label: str) -> Path | None:
         """Return the plist of a LaunchAgent in the user library, or None."""
@@ -260,7 +262,8 @@ class System:
             self._check("osascript", "-e", f'tell application id "{bundle_id}" to quit')
 
     def open_app(self, path: str) -> None:
-        self._check("open", str(Path(path).expanduser()))
+        """Open the app in the background, so that the terminal keeps the focus."""
+        self._check("open", "-g", str(Path(path).expanduser()))
 
     def stop_process(self, name: str) -> None:
         """Send SIGTERM to each process with this exact name. No match is fine."""
@@ -367,6 +370,8 @@ class Kit:
                 ("agent", member.agents),
                 ("app", member.apps),
                 ("karabiner", member.karabiner),
+                ("stop", member.stop),
+                ("process", member.processes),
                 ("hook", member.hooks),
                 ("alfred", member.alfred),
             )
@@ -539,7 +544,8 @@ class Kit:
         try:
             added = add_removals(repo / ".chezmoiremove", name, targets)
             if added:
-                done.append(f"Added {len(added)} target paths to .chezmoiremove")
+                noun = "path" if len(added) == 1 else "paths"
+                done.append(f"Added {len(added)} target {noun} to .chezmoiremove")
         except OSError as error:
             failures.append(f"{name}: .chezmoiremove: {error}")
         for path in member.deployed:
@@ -567,16 +573,17 @@ class Kit:
         except (OSError, ValueError) as error:
             failures.append(f"{name}: {REGISTRY_SOURCE}: {error}")
         homes = [path.removeprefix("~/") for path in member.deployed]
-        todo = [f"{path}:{number}: {line.strip()}"
-                for path, number, line, _ in scan(repo, tracked, entries + targets + homes)]
+        # The home path of a directory entry. A line can name it with a glob, as in .chezmoiignore.
+        folders = {entry: folder for entry in entries
+                   if (folder := target_path(entry)) and (repo / ARCHIVE / name / entry).is_dir()}
+        todo = [f"{path}:{number}: {line.strip()}" for path, number, line, _
+                in scan(repo, tracked, entries + targets + homes + list(folders.values()))]
         leftovers: list[tuple[str, list[str]]] = []
-        for entry in entries:
-            folder = target_path(entry)
-            if folder and (repo / ARCHIVE / name / entry).is_dir():
-                if files := self.system.unmanaged(folder, set(managed[entry])):
-                    leftovers.append((f"~/{folder}", files))
-                    todo.append(f"~/{folder} keeps files that chezmoi does not own. "
-                                "Move them to the Trash if you do not need them.")
+        for entry, folder in folders.items():
+            if files := self.system.unmanaged(folder, set(managed[entry])):
+                leftovers.append((f"~/{folder}", files))
+                todo.append(f"~/{folder} keeps files that chezmoi does not own. "
+                            "Move them to the Trash if you do not need them.")
         # A program in ~/.local/bin is on the PATH, so a line can name it with no path.
         todo += [f"Search the repository for the command {t.removeprefix('.local/bin/')}. "
                  "kit finds only the lines with its path."
