@@ -134,7 +134,6 @@ hyper	⇪	z	zuno	alfred zuno search
 hyper	⇪	-	bmarks	browser bookmarks
 hyper	⇪	=	bTabs	browser tabs
 hyper	⇪	\	pins	alfred pinned bookmarks
-hyper	⇪	e	windows	alfred open windows
 hyper	⇪	r	rexTabs	alfred rex tabs
 hyper	⇪	⇧r	repos	alfred bitbucket repos
 hyper	⇪	i	mouse	mouseless overlay

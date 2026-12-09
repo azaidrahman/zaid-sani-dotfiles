@@ -103,9 +103,6 @@ hyper:
   \:
     -: "!CTOSbackslash" # pins | alfred pinned bookmarks
 
-  e:
-    -: "!CTOSe" # windows | alfred open windows
-
   r:
     -: "!CTOSt" # rexTabs | alfred rex tabs
     shift: "!CTOSr" # repos | alfred bitbucket repos
