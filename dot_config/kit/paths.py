@@ -156,3 +156,25 @@ def drop_member(text: str, name: str) -> str:
     if new != [table for table in old if table.get("name") != name]:
         raise ValueError("the edit changes other tables, so kit did not write it")
     return result
+
+
+def trash_refusal(path: str, home: Path, targets: set[str]) -> str | None:
+    """Tell why kit must not move a leftover directory to the Trash, or return None.
+
+    The path must be absolute after ~ expansion and inside the home directory.
+    It must be two levels or more below the home directory, so never ~ or
+    ~/.config. It must be in targets: the target paths of the files entries
+    of the member.
+    """
+    expanded = str(home) + path[1:] if path == "~" or path.startswith("~/") else path
+    full = Path(os.path.normpath(expanded))
+    if not full.is_absolute():
+        return "the path is not absolute"
+    if not full.is_relative_to(home):
+        return "the path is not in the home directory"
+    inner = full.relative_to(home)
+    if len(inner.parts) < 2:
+        return "the path is less than two levels below the home directory"
+    if inner.as_posix() not in targets:
+        return "the path is not the target of a files entry of the member"
+    return None

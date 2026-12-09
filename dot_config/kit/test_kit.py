@@ -303,8 +303,11 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
     assert snapshot() == before and sys_.calls == []
     capsys.readouterr()
 
-    assert kit.main(["remove", "demo", "--yes"]) == 0
+    answers = iter(["y", ""])                    # remove demo, then Enter selects no directory
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    assert kit.main(["remove", "demo"]) == 0
     lines = capsys.readouterr().out.splitlines()
+    assert "1. ~/.config/demo: 1 file: token" in lines
     assert ("git_mv", "dot_local/bin/executable_demo",
             "archive/kit/demo/dot_local/bin/executable_demo") in sys_.calls
     assert ("trash", "~/Library/LaunchAgents/com.zaid.demo.plist") in sys_.calls
@@ -351,16 +354,91 @@ def test_remove_continues_after_a_part_failure(tmp_path):
             raise RuntimeError("disk full")
         FakeSystem.git_mv(sys_, src, dst)
 
+    lists = []
+
+    def tracked_files(root):
+        lists.append(root)
+        if len(lists) == 3:      # the second run, after its git mv
+            raise RuntimeError("index.lock exists")
+        return FakeSystem.tracked_files(sys_, root)
+
     sys_.git_mv = git_mv
-    members = kit.load_registry(repo / "dot_config/kit/registry.toml")
-    with pytest.raises(kit.RemoveError) as error:
-        kit.Kit(members, kit.State(tmp_path / "state"), sys_).remove("demo", repo)
-    assert "demo is now off. Run kit remove demo again to finish the work." in error.value.lines[-1]
-    lines = kit.Kit(members, kit.State(tmp_path / "state"), sys_).remove("demo", repo)
+    sys_.tracked_files = tracked_files
+    registry = repo / "dot_config/kit/registry.toml"
+    members = kit.load_registry(registry)
+    k = kit.Kit(members, kit.State(tmp_path / "state"), sys_)
+    # The first run stops at git mv, the second run stops at git ls-files.
+    for failure in ("disk full", "index.lock exists"):
+        with pytest.raises(kit.RemoveError) as error:
+            k.remove("demo", repo)
+        assert failure in error.value.lines[-2]
+        assert "demo is now off. Run kit remove demo again to finish the work." \
+            in error.value.lines[-1]
+        assert [m.name for m in kit.load_registry(registry)] == ["demo"]
+        assert (repo / ".chezmoiremove").read_text() == ""
+    lines = k.remove("demo", repo).lines
     assert "dot_local/bin/executable_a is already in archive/kit/demo" in lines
     assert (repo / ".chezmoiremove").read_text() == (
         "# kit remove demo\n.local/bin/a\n.config/demo/x.py\n"
     )
+
+
+def test_remove_lets_the_owner_select_leftover_directories(tmp_path, capsys):
+    folders = ["~/.config/demo", "~/.local/share/demo"]
+    # Table: (yes, tty, the answers, the directories that go to the Trash, text in the output)
+    cases = [
+        (False, False, ["y", "all", "y"], folders, "Moved ~/.local/share/demo to the Trash"),
+        (False, False, ["y", "1", "n"], [], "no directory was moved"),
+        (False, False, ["y", "2 x"], [], "nothing was selected"),
+        (True, False, [], [], "~/.config/demo keeps files that chezmoi does not own"),
+        (True, True, ["2", "YES"], folders[1:], "Move these 1 directories to the Trash? [y/N] "),
+    ]
+    for number, (yes, tty, answers, trashed, want) in enumerate(cases):
+        repo = tmp_path / str(number)
+        make_repo(repo, {
+            "dot_config/kit/registry.toml":
+                '[[member]]\nname = "demo"\nabout = "Demo"\n'
+                'files = ["dot_config/demo", "dot_local/share/demo"]\n',
+            "dot_config/demo/a.py": "",
+            "dot_local/share/demo/data.csv": "",
+        })
+        sys_ = FakeSystem(repo=repo)
+        sys_.loose = {".config/demo": [".config/demo/token"],
+                      ".local/share/demo": [f".local/share/demo/{n}.m4a" for n in range(7)]}
+        prompts = []
+
+        def ask(prompt):
+            prompts.append(prompt)
+            return answers[len(prompts) - 1]
+
+        members = kit.load_registry(repo / "dot_config/kit/registry.toml")
+        k = kit.Kit(members, kit.State(repo / "state"), sys_)
+        assert kit.run_remove(k, "demo", repo, yes, ask, tty) == 0, number
+        out = capsys.readouterr().out
+        assert [c[1] for c in sys_.calls if c[0] == "trash"] == trashed, number
+        assert want in out + "".join(prompts), (number, out)
+        assert len(prompts) == len(answers), number
+        if answers and answers[-1] != "2 x":
+            assert "2. ~/.local/share/demo: 7 files: 0.m4a, 1.m4a, 2.m4a, 3.m4a, 4.m4a, ..." in out
+
+
+def test_trash_refusal_names_each_refused_shape():
+    home, targets = Path("/home/owner"), {".config/demo"}
+    # Table: (path, text of the reason, or None if kit can move it to the Trash)
+    cases = [
+        ("~/.config/demo", None),
+        ("/home/owner/.config/demo", None),
+        ("~", "two levels"),
+        ("~/.config", "two levels"),
+        ("~/.config/demo/../../.local", "two levels"),
+        ("/etc/demo", "not in the home"),
+        ("~/../other/.config/demo", "not in the home"),
+        ("config/demo", "not absolute"),
+        ("~/.config/other", "not the target"),
+    ]
+    for path, want in cases:
+        reason = kit.trash_refusal(path, home, targets)
+        assert (reason is None) if want is None else (want in (reason or "")), (path, reason)
 
 
 def test_each_custom_program_in_the_repository_is_a_member():

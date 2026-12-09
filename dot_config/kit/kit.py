@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 
 from paths import (
     ARCHIVE, SKIPPED_DIRS, add_removals, archived_paths, drop_member, scan,
-    target_path,
+    target_path, trash_refusal,
 )
 
 REGISTRY = Path(__file__).with_name("registry.toml")
@@ -48,6 +48,8 @@ NAME_PATTERN = re.compile(r"[a-z0-9-]+")
 MODS_NOTE = "Claude mods stay on until they are removed."
 # The registry, as a path in the chezmoi source directory. "kit remove" edits it.
 REGISTRY_SOURCE = "dot_config/kit/registry.toml"
+SELECT_PROMPT = ("Select the directories to move to the Trash "
+                 "(numbers with spaces, 'all', or Enter for none): ")
 # The characters that make a line of .chezmoiremove a pattern or a template.
 GLOB_CHARACTERS = set("*?[{}")
 
@@ -88,6 +90,17 @@ class RemoveError(Exception):
     def __init__(self, lines: list[str]):
         super().__init__("\n".join(lines))
         self.lines = lines
+
+
+@dataclass
+class Removal:
+    """The result of kit remove.
+
+    lines: the lines to print. leftovers: (home path, files) for each target
+    directory that keeps files that chezmoi does not own.
+    """
+    lines: list[str]
+    leftovers: list[tuple[str, list[str]]] = field(default_factory=list)
 
 
 def _has_type(value: object, expected: type) -> bool:
@@ -483,17 +496,18 @@ class Kit:
             plan.append((entry, "move" if here else "moved" if moved else "missing"))
         return member, plan
 
-    def remove(self, name: str, repo: Path) -> list[str]:
-        """Remove a member. Return the lines to print: what it did, then what is left to do.
+    def remove(self, name: str, repo: Path) -> Removal:
+        """Remove a member. Return the lines to print and the leftover directories.
 
         The steps: stop the member, git mv its files to archive/kit/<name>/, add
         the target path of each tracked file to .chezmoiremove, move its deployed
         paths and its LaunchAgent plists to the Trash, forget its labels, and
         remove its table from the registry. Then find the lines in the
-        repository that still name its paths. Nothing is deleted. The member
-        stays off. If git mv fails, stop and raise RemoveError: a second run
-        finishes the work. If a later step fails, do the other steps, then
-        raise RemoveError.
+        repository that still name its paths, and the target directories that
+        keep files that chezmoi does not own. Nothing is deleted. The member
+        stays off. If git mv or git ls-files fails, stop and raise RemoveError:
+        a second run finishes the work. If a later step fails, do the other
+        steps, then raise RemoveError.
         """
         member, plan = self.check_removable(name, repo)
         failures = self.off(name)
@@ -525,8 +539,13 @@ class Kit:
         try:
             tracked = self.system.tracked_files(repo)
         except RuntimeError as error:
-            tracked = []
-            failures.append(f"{name}: git ls-files: {error}")
+            # Without the tracked files, kit cannot write .chezmoiremove. Keep the
+            # registry table, so that a second run can finish the work.
+            raise RemoveError([
+                *done, f"{name}: git ls-files: {error}",
+                f"kit remove stopped here. {name} is now off. "
+                f"Run kit remove {name} again to finish the work.",
+            ]) from error
         # One line for each tracked file. A directory line makes chezmoi delete
         # each file in the directory, also the files that chezmoi does not own.
         managed: dict[str, list[str]] = {}
@@ -569,12 +588,14 @@ class Kit:
         homes = [path.removeprefix("~/") for path in member.deployed]
         todo = [f"{path}:{number}: {line.strip()}"
                 for path, number, line, _ in scan(repo, tracked, entries + targets + homes)]
+        leftovers: list[tuple[str, list[str]]] = []
         for entry in entries:
             folder = target_path(entry)
-            if folder and (repo / ARCHIVE / name / entry).is_dir() \
-                    and self.system.unmanaged(folder, set(managed[entry])):
-                todo.append(f"~/{folder} keeps files that chezmoi does not own. "
-                            "Move them to the Trash if you do not need them.")
+            if folder and (repo / ARCHIVE / name / entry).is_dir():
+                if files := self.system.unmanaged(folder, set(managed[entry])):
+                    leftovers.append((f"~/{folder}", files))
+                    todo.append(f"~/{folder} keeps files that chezmoi does not own. "
+                                "Move them to the Trash if you do not need them.")
         # A program in ~/.local/bin is on the PATH, so a line can name it with no path.
         todo += [f"Search the repository for the command {t.removeprefix('.local/bin/')}. "
                  "kit finds only the lines with its path."
@@ -585,6 +606,28 @@ class Kit:
             done += ["Fix each line below. Then run chezmoi apply and kit check.", *todo]
         else:
             done.append("Run chezmoi apply, then kit check.")
+        if failures:
+            raise RemoveError(done + failures)
+        return Removal(done, leftovers)
+
+    def clear_leftovers(self, name: str, paths: list[str]) -> list[str]:
+        """Move each leftover directory that the user selected to the Trash. Return the lines.
+
+        trash_refusal checks each path first. If a path is refused or a move
+        fails, do the other paths, then raise RemoveError.
+        """
+        targets = {target for target in map(target_path, self._find(name).files) if target}
+        done: list[str] = []
+        failures: list[str] = []
+        for path in paths:
+            if reason := trash_refusal(path, Path.home(), targets):
+                failures.append(f"{path}: {reason}, so kit did not move it to the Trash")
+                continue
+            try:
+                if self.system.trash(path):
+                    done.append(f"Moved {path} to the Trash")
+            except (RuntimeError, OSError) as error:
+                failures.append(f"{name}: trash({path}): {error}")
         if failures:
             raise RemoveError(done + failures)
         return done
@@ -696,28 +739,78 @@ def print_rows(rows: list[tuple[str, str, str, str]]) -> None:
         print(f"{name:<{widths[0]}}  {state:<{widths[1]}}  {kinds:<{widths[2]}}  {about}")
 
 
-def run_remove(kit: Kit, name: str, repo: Path, yes: bool) -> int:
-    """Check the name, ask the user unless yes is true, then remove the member."""
+def _answer(ask: typing.Callable[[str], str], prompt: str) -> str:
+    """Ask the user. At the end of the input, the answer is empty."""
+    try:
+        return ask(prompt).strip()
+    except EOFError:
+        return ""
+
+
+def parse_selection(text: str, count: int) -> list[int] | None:
+    """Return the numbers that the user selected, from 1 to count, or None if the text is wrong.
+
+    An empty text selects nothing. "all" selects each number.
+    """
+    if text.lower() == "all":
+        return list(range(1, count + 1))
+    words = text.split()
+    if not all(word.isdigit() and 1 <= int(word) <= count for word in words):
+        return None
+    return sorted({int(word) for word in words})
+
+
+def offer_leftovers(kit: Kit, name: str, leftovers: list[tuple[str, list[str]]],
+                    ask: typing.Callable[[str], str]) -> int:
+    """Let the user select leftover directories, confirm, then move them to the Trash."""
+    print("These directories keep files that chezmoi does not own:")
+    for number, (path, files) in enumerate(leftovers, 1):
+        names = [file.removeprefix(path.removeprefix("~/") + "/") for file in files]
+        shown = ", ".join(names[:5]) + (", ..." if len(names) > 5 else "")
+        print(f"{number}. {path}: {len(names)} {'file' if len(names) == 1 else 'files'}: {shown}")
+    chosen = parse_selection(_answer(ask, SELECT_PROMPT), len(leftovers))
+    if chosen is None:
+        print("kit: the selection is not valid, so nothing was selected")
+    if not chosen:
+        return 0
+    paths = [leftovers[number - 1][0] for number in chosen]
+    print("\n".join(paths))
+    answer = _answer(ask, f"Move these {len(paths)} directories to the Trash? [y/N] ")
+    if answer.lower() not in ("y", "yes"):
+        print("kit: no directory was moved to the Trash")
+        return 0
+    try:
+        print("\n".join(kit.clear_leftovers(name, paths)))
+    except RemoveError as error:
+        print("\n".join(error.lines), file=sys.stderr)
+        return 1
+    return 0
+
+
+def run_remove(kit: Kit, name: str, repo: Path, yes: bool,
+               ask: typing.Callable[[str], str] = input, tty: bool = False) -> int:
+    """Check the name, ask the user unless yes is true, then remove the member.
+
+    Then offer the leftover directories for the Trash. yes never selects
+    them: with yes and no terminal, kit only prints them.
+    """
     try:
         kit.check_removable(name, repo)
     except (UnknownMember, Refused) as error:
         print(f"kit: {error}", file=sys.stderr)
         return 2
-    if not yes:
-        try:
-            answer = input(f"Remove {name}? [y/N] ")
-        except EOFError:
-            answer = ""
-        if answer.strip().lower() not in ("y", "yes"):
-            print("kit: nothing changed", file=sys.stderr)
-            return 1
+    if not yes and _answer(ask, f"Remove {name}? [y/N] ").lower() not in ("y", "yes"):
+        print("kit: nothing changed", file=sys.stderr)
+        return 1
     try:
-        lines = kit.remove(name, repo)
+        removal = kit.remove(name, repo)
     except RemoveError as error:
         print("\n".join(error.lines), file=sys.stderr)
         return 1
-    print("\n".join(lines))
-    return 0
+    print("\n".join(removal.lines))
+    if not removal.leftovers or (yes and not tty):
+        return 0
+    return offer_leftovers(kit, name, removal.leftovers, ask)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -742,7 +835,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     kit = Kit(members, State(STATE_DIR), System())
     if args.command == "remove":
-        return run_remove(kit, args.name, repo, args.yes)
+        return run_remove(kit, args.name, repo, args.yes, input, sys.stdin.isatty())
     if args.command == "ls":
         print_rows(kit.rows())
         return 0
