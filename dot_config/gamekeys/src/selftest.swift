@@ -133,6 +133,13 @@ func selftest() -> Bool {
            pickInputDevice(id: "default", name: "Mic", in: inputs)?.uid, pickInputDevice(id: "x", name: "Other", in: inputs)?.uid],
           ["u2", "u1", nil, nil])
 
+    // A command that runs past its time limit is stopped, so a hung
+    // karabiner_cli cannot stop the agent.
+    let start = Date()
+    let slow = run("/bin/sleep", ["10"], timeout: 0.2)
+    check("run stops a command at the time limit",
+          [slow.timedOut, Date().timeIntervalSince(start) < 3], [true, true])
+
     print(failures == 0 ? "all checks passed" : "\(failures) check(s) failed")
     return failures == 0
 }

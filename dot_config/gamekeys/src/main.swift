@@ -93,11 +93,22 @@ func log(_ message: String) {
     FileHandle.standardError.write("\(stamp) [\(logName)] \(message)\n".data(using: .utf8)!)
 }
 
+// A flag that two threads can read and set.
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    func get() -> Bool { lock.lock(); defer { lock.unlock() }; return value }
+}
+
 // Run a command and wait for it. By default, `output` holds stdout and stderr
 // together. If `stderrInOutput` is false, `output` holds only stdout, and
 // `error` holds stderr. Use this when stdout is a value, for example a secret.
-func run(_ path: String, _ arguments: [String], stderrInOutput: Bool = true)
-    -> (status: Int32, output: String, error: String) {
+// If `timeout` is set and the command runs longer, the command is stopped and
+// `timedOut` is true. Do not set it for a command that waits for the user.
+func run(_ path: String, _ arguments: [String], stderrInOutput: Bool = true,
+         timeout: TimeInterval? = nil)
+    -> (status: Int32, output: String, error: String, timedOut: Bool) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments
@@ -105,7 +116,21 @@ func run(_ path: String, _ arguments: [String], stderrInOutput: Bool = true)
     let errorPipe = stderrInOutput ? pipe : Pipe()
     process.standardOutput = pipe
     process.standardError = errorPipe
-    do { try process.run() } catch { return (-1, "\(error)", "\(error)") }
+    do { try process.run() } catch { return (-1, "\(error)", "\(error)", false) }
+    // Stop the command when the time is over: SIGTERM first, then SIGKILL one
+    // second later. The pipes then close, so the reads below return.
+    let timedOut = LockedFlag()
+    if let timeout {
+        let pid = process.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+            guard process.isRunning else { return }
+            timedOut.set()
+            kill(pid, SIGTERM)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+    }
     // Read stderr on another thread. A full stderr pipe then cannot stop the
     // command while this thread reads stdout.
     var errorData = Data()
@@ -121,19 +146,29 @@ func run(_ path: String, _ arguments: [String], stderrInOutput: Bool = true)
     let text = { (data: Data) in
         String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    return (process.terminationStatus, text(data), text(errorData))
+    return (process.terminationStatus, text(data), text(errorData), timedOut.get())
 }
 
 // MARK: - Karabiner
 
+// karabiner_cli can hang at exit after it did its work. Karabiner-Elements 17
+// did this on 2026-12-09: the profile changed, but the command never returned,
+// and the agent then stopped. Thus each call has a time limit.
+private let cliTimeout: TimeInterval = 5
+
 func currentProfile() -> String? {
-    let result = run(cli, ["--show-current-profile-name"])
+    let result = run(cli, ["--show-current-profile-name"], timeout: cliTimeout)
+    if result.timedOut { log("karabiner_cli did not return the profile in time") }
     return result.status == 0 ? result.output : nil
 }
 
 private func select(_ profile: String) {
-    let result = run(cli, ["--select-profile", profile])
-    guard result.status == 0 else {
+    let result = run(cli, ["--select-profile", profile], timeout: cliTimeout)
+    // On a time-out, the profile can be selected all the same. Ask Karabiner.
+    if result.timedOut {
+        log("karabiner_cli did not exit in time (select \(profile)), so it was stopped")
+    }
+    guard result.status == 0 || (result.timedOut && currentProfile() == profile) else {
         log("could not select the profile \(profile): \(result.output)")
         return
     }
