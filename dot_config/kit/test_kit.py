@@ -390,6 +390,7 @@ def test_remove_lets_the_owner_select_leftover_directories(tmp_path, capsys):
         (False, False, ["y", "all", "y"], folders, "Moved ~/.local/share/demo to the Trash"),
         (False, False, ["y", "1", "n"], [], "no directory was moved"),
         (False, False, ["y", "2 x"], [], "nothing was selected"),
+        (False, False, ["y", "\u00b2"], [], "nothing was selected"),  # int() rejects it
         (True, False, [], [], "~/.config/demo keeps files that chezmoi does not own"),
         (True, True, ["2", "YES"], folders[1:], "Move these 1 directories to the Trash? [y/N] "),
     ]
@@ -418,7 +419,7 @@ def test_remove_lets_the_owner_select_leftover_directories(tmp_path, capsys):
         assert [c[1] for c in sys_.calls if c[0] == "trash"] == trashed, number
         assert want in out + "".join(prompts), (number, out)
         assert len(prompts) == len(answers), number
-        if answers and answers[-1] != "2 x":
+        if answers and answers[-1] not in ("2 x", "\u00b2"):
             assert "2. ~/.local/share/demo: 7 files: 0.m4a, 1.m4a, 2.m4a, 3.m4a, 4.m4a, ..." in out
 
 

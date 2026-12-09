@@ -755,7 +755,7 @@ def parse_selection(text: str, count: int) -> list[int] | None:
     if text.lower() == "all":
         return list(range(1, count + 1))
     words = text.split()
-    if not all(word.isdigit() and 1 <= int(word) <= count for word in words):
+    if not all(word.isascii() and word.isdigit() and 1 <= int(word) <= count for word in words):
         return None
     return sorted({int(word) for word in words})
 
