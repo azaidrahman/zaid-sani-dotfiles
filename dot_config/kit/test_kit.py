@@ -147,21 +147,24 @@ def test_on_starts_all_but_a_member_that_is_off_alone(tmp_path):
     sys_ = FakeSystem(plists=HERE)
     state = kit.State(tmp_path)
     k = kit.Kit(MEMBERS, state, sys_)
-    k.off(); k.off("gamekeys"); sys_.calls.clear()
+    k.off(); k.off("gamekeys"); k.off("karabiner"); sys_.calls.clear()
     state.set_off("removed")                 # the flag of a member that kit remove removed
     files = sorted(tmp_path.rglob("*"))
     # While kit is off for all, one member that is not core cannot start.
     assert k.on("gamekeys") == ["kit is off for all members. Run: kit on"]
     assert sorted(tmp_path.rglob("*")) == files and sys_.calls == []
     assert k.on() == []
-    assert sys_.calls == [("select_profile", "Zaid"), ("km_group", True)]
+    # The member karabiner is off by name, so the profile stays. The macros start.
+    assert sys_.calls == [("km_group", True)]
     # A global on deletes the stale flag, and keeps the flag of a member.
-    assert sorted(f.name for f in (tmp_path / "off.d").iterdir()) == ["gamekeys"]
+    assert sorted(f.name for f in (tmp_path / "off.d").iterdir()) == ["gamekeys", "karabiner"]
     assert k.on("gamekeys") == []
-    assert sys_.calls[2:] == [
+    assert sys_.calls[1:] == [
         ("agent_on", "com.zaid.gamekeys"),
         ("open_app", "~/Applications/gamekeys.app"),
     ]
+    assert k.on("karabiner") == []
+    assert sys_.calls[3:] == [("select_profile", "Zaid")]
 
 
 def test_one_member_and_the_core_rule(tmp_path):

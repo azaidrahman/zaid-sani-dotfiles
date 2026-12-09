@@ -442,12 +442,16 @@ class Kit:
             for stale in self.state.stale({m.name for m in self.members}):
                 self.state.set_on(stale)
             targets = [m for m in self.members if not m.core]
-            profile_who = keys_who = "kit"
+            profile_who = keys_who = None
         else:
             targets = [member]
             profile_who = member.name if member.karabiner else None
             keys_who = member.name if member.keyboard_maestro else None
         targets = [m for m in targets if self._state_of(m) == "on"]
+        if member is None:
+            # A member that you stopped by name stays off, so its profile or group stays off.
+            profile_who = "kit" if any(m.karabiner for m in targets) else None
+            keys_who = "kit" if any(m.keyboard_maestro for m in targets) else None
         failures: list[str] = []
         if profile_who:
             self._attempt(failures, profile_who, self.system.select_profile, MAIN_PROFILE)
