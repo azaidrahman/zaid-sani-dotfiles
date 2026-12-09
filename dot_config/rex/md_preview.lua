@@ -5,7 +5,9 @@
 -- scripts/md-preview.sh. The script finds each .md file that the screen or
 -- the scrollback of the pane names, for example a plan or a spec that Claude
 -- printed. Pick a file in fzf, with a bat render of the file on the right.
--- Enter opens the file in a new tab, in `nvim +MarkdownPreview`.
+-- Enter opens the file in a new tab, in `nvim +MarkdownPreview`. The browser
+-- preview opens on the Mac of the Rex app where you pressed the key, also if
+-- the session runs on another host.
 --
 -- To run the action without the key, use `rex do md_preview`.
 
@@ -48,7 +50,9 @@ local function open(ctx)
       label = "Markdown",
       options = {
         -- The login shell gives the PATH that finds rex, fzf, bat and nvim.
-        command = { "sh", "-c", GATE, "md-preview.sh", cwd, ctx.session_id or "", block_id },
+        -- The client is the Rex app where you pressed the key. The browser
+        -- preview opens on its Mac (scripts/open-url.sh).
+        command = { "sh", "-c", GATE, "md-preview.sh", cwd, ctx.session_id or "", block_id, ctx.client_id or "" },
         cwd = cwd,
       },
     },
