@@ -250,10 +250,12 @@ files = [
   "run_onchange_after_build-huds.sh.tmpl",
 ]
 
+# kit never changes Keyboard Maestro, the same as Alfred. Its sync file is in a
+# cloud folder that the other Mac also uses. Thus a change here can also turn
+# the macros off on the other Mac. The member is for "ls", "check" and "remove".
 [[member]]
 name = "keyboard-maestro"
 about = "The macros in the Keyboard Maestro group Chezmoi-Managed"
-keyboard_maestro = true
 # snapcal owns exact_macros/snapcal.kmmacros, so this list names the other macros.
 files = [
   "dot_config/keyboardmaestro/archive",

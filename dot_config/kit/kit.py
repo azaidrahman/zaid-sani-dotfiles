@@ -42,8 +42,6 @@ KARABINER_CLIS = [
 ]
 MAIN_PROFILE = "Zaid"
 OFF_PROFILE = "Kit off"
-KM_GROUP = "Chezmoi-Managed"
-KM_ENGINE = "Keyboard Maestro Engine"
 NAME_PATTERN = re.compile(r"[a-z0-9-]+")
 MODS_NOTE = "Claude mods stay on until they are removed."
 # The registry, as a path in the chezmoi source directory. "kit remove" edits it.
@@ -69,7 +67,6 @@ class Member:
     files: list[str] = field(default_factory=list)
     deployed: list[str] = field(default_factory=list)
     karabiner: bool = False
-    keyboard_maestro: bool = False
 
 
 class RegistryError(Exception):
@@ -243,17 +240,6 @@ class System:
         cli = next((c for c in KARABINER_CLIS if os.access(c, os.X_OK)), KARABINER_CLIS[0])
         self._check(cli, "--select-profile", name)
 
-    def km_group(self, enabled: bool) -> None:
-        """Enable or disable the Keyboard Maestro group. If the engine is off, do nothing."""
-        if self._run("pgrep", "-xq", KM_ENGINE).returncode != 0:
-            return
-        value = "true" if enabled else "false"
-        script = (
-            f'tell application "Keyboard Maestro" to set enabled of '
-            f'macro group "{KM_GROUP}" to {value}'
-        )
-        self._check("osascript", "-e", script)
-
     @staticmethod
     def _bundle_id(path: str) -> str | None:
         info = Path(path).expanduser() / "Contents/Info.plist"
@@ -379,7 +365,6 @@ class Kit:
                 ("agent", member.agents),
                 ("app", member.apps),
                 ("karabiner", member.karabiner),
-                ("km", member.keyboard_maestro),
                 ("hook", member.hooks),
                 ("alfred", member.alfred),
             )
@@ -422,9 +407,6 @@ class Kit:
                 self._attempt(failures, member.name, self.system.run_stop, command)
             for process in member.processes:
                 self._attempt(failures, member.name, self.system.stop_process, process)
-        keys = next((m for m in targets if m.keyboard_maestro), None)
-        if keys:
-            self._attempt(failures, keys.name, self.system.km_group, False)
         # The profile comes last, because gamekeys selects the main profile when it stops.
         board = next((m for m in targets if m.karabiner), None)
         if board:
@@ -442,21 +424,14 @@ class Kit:
             for stale in self.state.stale({m.name for m in self.members}):
                 self.state.set_on(stale)
             targets = [m for m in self.members if not m.core]
-            profile_who = keys_who = None
         else:
             targets = [member]
-            profile_who = member.name if member.karabiner else None
-            keys_who = member.name if member.keyboard_maestro else None
         targets = [m for m in targets if self._state_of(m) == "on"]
-        if member is None:
-            # A member that you stopped by name stays off, so its profile or group stays off.
-            profile_who = "kit" if any(m.karabiner for m in targets) else None
-            keys_who = "kit" if any(m.keyboard_maestro for m in targets) else None
         failures: list[str] = []
-        if profile_who:
-            self._attempt(failures, profile_who, self.system.select_profile, MAIN_PROFILE)
-        if keys_who:
-            self._attempt(failures, keys_who, self.system.km_group, True)
+        # A member that you stopped by name stays off, so its profile stays off.
+        board = next((m for m in targets if m.karabiner), None)
+        if board:
+            self._attempt(failures, board.name, self.system.select_profile, MAIN_PROFILE)
         for target in targets:
             for label in target.agents:
                 self._attempt(failures, target.name, self.system.agent_on, label)

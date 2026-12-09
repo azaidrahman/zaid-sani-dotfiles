@@ -35,9 +35,6 @@ class FakeSystem:
     def select_profile(self, name):
         self._call("select_profile", name)
 
-    def km_group(self, enabled):
-        self._call("km_group", enabled)
-
     def quit_app(self, path):
         self._call("quit_app", path)
 
@@ -116,7 +113,9 @@ MEMBERS = [
                apps=["~/Applications/gamekeys.app"]),
     kit.Member("timer", "Timer HUD", processes=["timer-hud"]),
     kit.Member("karabiner", "Keys", karabiner=True),
-    kit.Member("keyboard-maestro", "Macros", keyboard_maestro=True),
+    # kit never changes Keyboard Maestro, so off and on make no call for this member.
+    kit.Member("keyboard-maestro", "Macros",
+               files=["dot_config/keyboardmaestro/exact_macros/a.kmmacros"]),
     kit.Member("ssh-agent", "Agent", agents=["com.zaid.ssh-agent"], core=True),
     kit.Member("gone", "Not here", agents=["com.zaid.gone"]),
 ]
@@ -136,7 +135,6 @@ def test_off_stops_all_but_core_and_selects_the_profile_last(tmp_path):
         ("quit_app", "~/Applications/Focus.app"),
         ("run_stop", "~/.local/bin/focus stop"),   # after the apps, before the processes
         ("stop_process", "focus-hud"),
-        ("km_group", False),
         ("select_profile", "Kit off"),
     ]
     # A second off gives the same calls and no failure.
@@ -147,24 +145,36 @@ def test_on_starts_all_but_a_member_that_is_off_alone(tmp_path):
     sys_ = FakeSystem(plists=HERE)
     state = kit.State(tmp_path)
     k = kit.Kit(MEMBERS, state, sys_)
-    k.off(); k.off("gamekeys"); k.off("karabiner"); sys_.calls.clear()
-    state.set_off("removed")                 # the flag of a member that kit remove removed
+    k.off(); sys_.calls.clear()
     files = sorted(tmp_path.rglob("*"))
     # While kit is off for all, one member that is not core cannot start.
     assert k.on("gamekeys") == ["kit is off for all members. Run: kit on"]
     assert sorted(tmp_path.rglob("*")) == files and sys_.calls == []
+    # A core member does not read the global file, so it starts.
+    assert k.on("ssh-agent") == []
+    assert sys_.calls == [("agent_on", "com.zaid.ssh-agent")]
+    sys_.calls.clear()
+    # The keys come back first, before the agents start.
     assert k.on() == []
-    # The member karabiner is off by name, so the profile stays. The macros start.
-    assert sys_.calls == [("km_group", True)]
+    assert sys_.calls == [
+        ("select_profile", "Zaid"),
+        ("agent_on", "com.zaid.gamekeys"),
+        ("open_app", "~/Applications/gamekeys.app"),
+    ]
+    k.off(); k.off("gamekeys"); k.off("karabiner"); sys_.calls.clear()
+    state.set_off("removed")                 # the flag of a member that kit remove removed
+    assert k.on() == []
+    # The members gamekeys and karabiner are off by name, so they stay off.
+    assert sys_.calls == []
     # A global on deletes the stale flag, and keeps the flag of a member.
     assert sorted(f.name for f in (tmp_path / "off.d").iterdir()) == ["gamekeys", "karabiner"]
     assert k.on("gamekeys") == []
-    assert sys_.calls[1:] == [
+    assert sys_.calls == [
         ("agent_on", "com.zaid.gamekeys"),
         ("open_app", "~/Applications/gamekeys.app"),
     ]
     assert k.on("karabiner") == []
-    assert sys_.calls[3:] == [("select_profile", "Zaid")]
+    assert sys_.calls[2:] == [("select_profile", "Zaid")]
 
 
 def test_one_member_and_the_core_rule(tmp_path):
@@ -179,10 +189,10 @@ def test_one_member_and_the_core_rule(tmp_path):
 
 
 def test_a_failure_does_not_stop_the_other_members(tmp_path):
-    sys_ = FakeSystem(plists=HERE, fail={"km_group"})
+    sys_ = FakeSystem(plists=HERE, fail={"quit_app"})
     state = kit.State(tmp_path)
     failures = kit.Kit(MEMBERS, state, sys_).off()
-    assert len(failures) == 1 and "keyboard-maestro" in failures[0]
+    assert len(failures) == 1 and failures[0].startswith("gamekeys: quit_app(")
     assert ("select_profile", "Kit off") in sys_.calls
     assert state.is_off(MEMBERS[0])
 

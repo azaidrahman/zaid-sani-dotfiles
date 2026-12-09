@@ -99,7 +99,6 @@ The kinds in the output of `kit ls` tell what `kit off` does for a member.
 | agent | Disables the LaunchAgent and unloads it. |
 | app | Quits the app. |
 | karabiner | Selects the Karabiner profile `Kit off`. |
-| km | Disables the Keyboard Maestro group `Chezmoi-Managed`. kit does this only while the Keyboard Maestro Engine runs. |
 | hook | The Claude hook exits at once, and does nothing. |
 | alfred | Nothing. The workflow stays on. |
 | script | Nothing. |
@@ -114,12 +113,11 @@ file in `~/.local/state/kit/off.d/`. The file `~/.local/state/kit/off` means
 that you ran `kit off` for all members. A hook or a chezmoi script reads
 these files, so a member stays off after `chezmoi apply`.
 
-A bare `kit on` removes the file `off`. Then it starts each member that has
-no flag of its own. It selects the Karabiner profile `Zaid` and enables the
-Keyboard Maestro group only if the members `karabiner` and
-`keyboard-maestro` are on. A member that you stopped by name stays off until
-you run `kit on <name>`. A bare `kit on` also clears the flag of a member that
-is no longer in the registry.
+`kit on` with no name removes the file `off`. Then it starts each member that
+has no flag of its own. If the member `karabiner` is on, kit first selects the
+Karabiner profile `Zaid`. A member that you stopped by name stays off until
+you run `kit on <name>`. `kit on` with no name also clears the flag of a
+member that is no longer in the registry.
 
 ## What stays on after `kit off`
 
@@ -128,6 +126,9 @@ is no longer in the registry.
 - Ghostty itself. The member `ghostty` stops only the LaunchAgent that
   starts Ghostty at login.
 - The Alfred workflows. Their keywords still work.
+- The Keyboard Maestro macros. Their sync file is in a cloud folder that the
+  other Mac also uses. Thus a change here can also turn the macros off on the
+  other Mac, so kit never changes Keyboard Maestro.
 - The Claude mods. They load when Claude starts, so kit cannot stop them.
   A bare `kit off` prints a note about this.
 - The commands that you type in a terminal.
@@ -180,7 +181,6 @@ kit is off for all members. Run: kit on
    | `files` | The chezmoi source paths. A directory covers its files. |
    | `deployed` | The paths on this Mac that chezmoi does not own. |
    | `karabiner` | `true` for the Karabiner member. |
-   | `keyboard_maestro` | `true` for the Keyboard Maestro member. |
 
    Each path in `files` belongs to one member only.
 
