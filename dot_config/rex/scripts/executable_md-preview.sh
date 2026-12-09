@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The markdown picker of tmux prefix+), in a Rex float (md_preview.lua).
 #
-#   md-preview.sh <pane path> <session id> <block id>
+#   md-preview.sh <pane path> <session id> <block id> [client id]
 #   md-preview.sh --list <pane path> <session id> <block id>
 #
 # The script reads the screen and the scrollback of the pane. It finds each
@@ -9,6 +9,10 @@
 # a file in fzf, with a bat render of the file on the right. Enter opens the
 # file in a new tab, in `nvim +MarkdownPreview`. Escape closes the float. q
 # asks first, as in the tmux picker (~/.tmux/scripts/md-pick.sh).
+#
+# The client is the Rex app where you pressed the key. nvim gets it in
+# REX_MD_CLIENT. markdown-preview.nvim then opens the browser on the Mac of
+# that app (open-url.sh), also if this host is not that Mac.
 #
 # With --list, the script prints the files and exits. A test uses this form.
 #
@@ -29,6 +33,7 @@ fi
 cwd=${1:?pane path required}
 session=${2:?session id required}
 block=${3:?block id required}
+client=${4:-}
 
 # say shows a message, then closes the float.
 say() {
@@ -123,5 +128,6 @@ file=${sel#*$'\t'}
 # Open the file in a new tab of the same session, in the pane path, as tmux
 # did. The tab name is md-<file name>.
 name=$(basename "$file" .md)
-rex window new -s "$session" -c "$cwd" "md-$name" -- nvim '+MarkdownPreview' "$file" >/dev/null ||
+rex window new -s "$session" -c "$cwd" "md-$name" -- \
+  env REX_MD_CLIENT="$client" nvim '+MarkdownPreview' "$file" >/dev/null ||
   say "The tab could not be opened."
