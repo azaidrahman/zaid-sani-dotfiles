@@ -17,6 +17,10 @@ esac
 [ -d "$DIR" ]   || { echo "not a directory: $DIR" >&2; exit 2; }
 [ -f "$BRIEF" ] || { echo "no brief at: $BRIEF" >&2; exit 2; }
 
+# Rex sets REX_BLOCK in each pane. Old versions of Rex also set REX_SESSION.
+# The rex CLI accepts a block ID for -s, so REX_BLOCK can take its place.
+REX_SESSION=${REX_SESSION:-${REX_BLOCK:-}}
+
 # If this shell is inside tmux, use tmux, also when tmux runs in a Rex pane.
 # The user looks at the tmux windows then, not at the Rex tabs.
 if [ -n "${TMUX:-}" ] && command -v tmux >/dev/null; then

@@ -34,8 +34,19 @@ func Default(ctx context.Context, name string, args ...string) error {
 	return err
 }
 
-// Open opens a tab in dir. If REX_SESSION is set, the tab is a Rex tab in
-// that session, with the label. Else, if TMUX is set, it is a tmux window
+// rexSession returns the value for rex -s. Rex sets REX_BLOCK in each pane.
+// Old versions of Rex set REX_SESSION, and the Rex popup of bb-prs sets it.
+// The rex CLI accepts a block ID or a session ID for -s. If there is no Rex,
+// rexSession returns "".
+func (o Opener) rexSession() string {
+	if session := o.Env("REX_SESSION"); session != "" {
+		return session
+	}
+	return o.Env("REX_BLOCK")
+}
+
+// Open opens a tab in dir. If Rex is there (see rexSession), the tab is a Rex
+// tab in that session, with the label. Else, if TMUX is set, it is a tmux window
 // with the name window. Else Open runs no command, and where is empty. When
 // Open opens a tab, where names it. The tab runs a shell.
 func (o Opener) Open(ctx context.Context, dir, label, window string) (where string, err error) {
@@ -45,7 +56,7 @@ func (o Opener) Open(ctx context.Context, dir, label, window string) (where stri
 	// Rex needs a command. A login shell gives the tab a normal prompt. A
 	// tmux window runs the default shell of tmux.
 	var argv []string
-	if o.Env("REX_SESSION") != "" {
+	if o.rexSession() != "" {
 		shell := o.Env("SHELL")
 		if shell == "" {
 			shell = "/bin/zsh"
@@ -64,7 +75,7 @@ func (o Opener) OpenWith(ctx context.Context, dir, label, window string, argv []
 	}
 	var name string
 	var args []string
-	switch session := o.Env("REX_SESSION"); {
+	switch session := o.rexSession(); {
 	case session != "":
 		name, args, where = "rex", append([]string{"run", "-s", session, "-c", dir, "--label", label, "--"}, argv...), "a Rex tab"
 	case o.Env("TMUX") != "":
@@ -88,7 +99,7 @@ func (o Opener) Jump(ctx context.Context, label, window string) (where string, o
 	}
 	var name string
 	var args []string
-	switch session := o.Env("REX_SESSION"); {
+	switch session := o.rexSession(); {
 	case session != "":
 		name, args, where = "rex", []string{"focus", "-s", session, label}, "a Rex tab"
 	case o.Env("TMUX") != "":

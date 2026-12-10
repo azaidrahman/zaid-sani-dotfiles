@@ -59,8 +59,10 @@ if [ ! -S "$SOCK" ] || [ "$(rex ls --json --autostart=false | jq '[.sessions[]?]
 	exit 1
 fi
 S=$(rex new t --json | jq -er '.session_id')
+B=$(rex block ls -s "$S" --json | jq -er '.blocks[0].block_id')
 
-run() { env -u TMUX REX_SESSION="$S" bash "$SCRIPT" "$@"; }
+# Rex sets only REX_BLOCK in a pane.
+run() { env -u TMUX -u REX_SESSION REX_BLOCK="$B" bash "$SCRIPT" "$@"; }
 wait_for() { # file pattern
 	local _
 	for _ in $(seq 1 50); do
@@ -117,7 +119,7 @@ out=$(run GTI-4 "$TMP/wt" "$TMP/brief.md" "GTI-4")
 check "GTI-4 does not reuse the tab of GTI-45" "window: created GTI-4" "$out"
 
 # --- outside tmux and Rex, the script opens nothing ----------------------------
-out=$(env -u TMUX -u REX_SESSION bash "$SCRIPT" GTI-2 "$TMP/wt" "$TMP/brief.md")
+out=$(env -u TMUX -u REX_SESSION -u REX_BLOCK bash "$SCRIPT" GTI-2 "$TMP/wt" "$TMP/brief.md")
 check "outside tmux and Rex: exit 3 and the marker" "3 no-tmux-or-rex" "$? $out"
 
 exit "$fail"

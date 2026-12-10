@@ -57,7 +57,7 @@ add() { # type key value: append one title record to the transcript
 label() { rex window inspect -s "$S" "$W" --json | jq -r '.label'; }
 hook() {
 	jq -cn --arg p "$T" '{transcript_path: $p}' |
-		env -u TMUX XDG_STATE_HOME="$TMP/xdg" REX_SESSION="$S" REX_BLOCK="$B" bash "$HOOK"
+		env -u TMUX -u REX_SESSION XDG_STATE_HOME="$TMP/xdg" REX_BLOCK="$B" bash "$HOOK"
 }
 
 # Each step adds a record, or a person renames the tab, then the hook runs.

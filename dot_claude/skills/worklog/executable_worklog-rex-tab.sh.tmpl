@@ -36,7 +36,10 @@ REPO_ARG=${2:-$HOME/projects/{{ .workProjectsDir }}/gtech-atlas}
 
 REPO=$(git -C "$REPO_ARG" rev-parse --show-toplevel 2>/dev/null) \
   || { echo "repo not found at: $REPO_ARG" >&2; exit 2; }
-[ -n "${REX_SESSION:-}" ] || { echo "not in a Rex session (REX_SESSION is not set)" >&2; exit 2; }
+# Rex sets REX_BLOCK in each pane. Old versions of Rex also set REX_SESSION.
+# The rex CLI accepts a block ID for -s, so REX_BLOCK can take its place.
+REX_SESSION=${REX_SESSION:-${REX_BLOCK:-}}
+[ -n "$REX_SESSION" ] || { echo "not in a Rex pane (REX_BLOCK and REX_SESSION are not set)" >&2; exit 2; }
 command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 \
   || { echo "rex or jq is not on PATH" >&2; exit 2; }
 blocks=$(rex block ls -s "$REX_SESSION" --json 2>/dev/null) \

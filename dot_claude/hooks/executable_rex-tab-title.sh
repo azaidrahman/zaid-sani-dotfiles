@@ -30,7 +30,10 @@ if "$HOME/.local/bin/kit-is-off" rex-tab-title 2>/dev/null; then exit 0; fi
 
 set -u
 
-[ -n "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ] && [ -z "${TMUX:-}" ] || exit 0
+# Rex sets REX_BLOCK in each pane. Old versions of Rex also set REX_SESSION.
+# The rex CLI accepts a block ID for -s, so REX_BLOCK can take its place.
+REX_SESSION=${REX_SESSION:-${REX_BLOCK:-}}
+[ -n "$REX_SESSION" ] && [ -n "${REX_BLOCK:-}" ] && [ -z "${TMUX:-}" ] || exit 0
 command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
 
 INPUT=$(cat 2>/dev/null || true)

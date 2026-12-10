@@ -17,6 +17,8 @@ func TestOpen(t *testing.T) {
 	}{
 		{"rex", map[string]string{"REX_SESSION": "s1", "TMUX": "/tmp/tmux,1,0", "SHELL": "/bin/fish"}, "a Rex tab",
 			[]string{"rex", "run", "-s", "s1", "-c", "/work", "--label", "PR #7 conflicts", "--", "/bin/fish", "-l"}},
+		{"rex block only", map[string]string{"REX_BLOCK": "b1"}, "a Rex tab",
+			[]string{"rex", "run", "-s", "b1", "-c", "/work", "--label", "PR #7 conflicts", "--", "/bin/zsh", "-l"}},
 		{"tmux", map[string]string{"TMUX": "/tmp/tmux,1,0"}, "a tmux window",
 			[]string{"tmux", "new-window", "-c", "/work", "-n", "pr7"}},
 		{"no terminal", nil, "", nil},
