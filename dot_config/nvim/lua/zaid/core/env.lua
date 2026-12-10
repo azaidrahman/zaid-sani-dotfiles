@@ -5,8 +5,14 @@ local M = {}
 
 M.in_tmux = vim.env.TMUX ~= nil and vim.env.TMUX ~= ""
 
--- Rex sets REX_SESSION in each pane. Inside tmux in a Rex pane, both are true.
-M.in_rex = vim.env.REX_SESSION ~= nil and vim.env.REX_SESSION ~= ""
+-- Rex sets REX_BLOCK in each pane. Old versions of Rex set REX_SESSION. The
+-- rex CLI accepts a block ID or a session ID for -s. Inside tmux in a Rex
+-- pane, in_tmux and in_rex are both true.
+local function nonempty(value)
+	return value ~= nil and value ~= "" and value or nil
+end
+M.rex_target = nonempty(vim.env.REX_BLOCK) or nonempty(vim.env.REX_SESSION)
+M.in_rex = M.rex_target ~= nil
 
 -- Run fn only when nvim is standalone (outside tmux).
 function M.when_standalone(fn)
