@@ -166,7 +166,10 @@ fi
 # stdout keeps the tmux contract: session: created|already-live|skipped:<reason> <NAME>
 if [ "$WANT_SESSION" -eq 1 ]; then
   name=${TAIL//[.:]/-}
-  if [ -z "${REX_SESSION:-}" ]; then
+  # Rex sets REX_BLOCK in each pane. Old versions of Rex also set REX_SESSION.
+  # The rex CLI accepts a block ID for -s, so REX_BLOCK can take its place.
+  REX_SESSION=${REX_SESSION:-${REX_BLOCK:-}}
+  if [ -z "$REX_SESSION" ]; then
     echo "session: skipped:no-rex $name"
   elif ! command -v rex >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "session: skipped:no-rex-cli $name"

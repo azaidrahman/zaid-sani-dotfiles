@@ -237,10 +237,11 @@ tp_preview() {
 # size goes away when the float closes.
 tp_open() {
 	local _
-	if [ -n "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
+	# Rex sets REX_BLOCK in the float. The rex CLI accepts a block ID for -s.
+	if [ -n "${REX_BLOCK:-}" ]; then
 		for _ in $(seq 1 "$FONT_STEPS"); do
 			rex --autostart=false ${REX_TABS_CLIENT:+-C "$REX_TABS_CLIENT"} \
-				do client.font.decrease -s "$REX_SESSION" -b "$REX_BLOCK" >/dev/null 2>&1 || break
+				do client.font.decrease -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" >/dev/null 2>&1 || break
 		done
 	fi
 	exec tv rex-tabs

@@ -133,7 +133,7 @@ worktrees live in `gtech-atlas` (override with a second arg:
 Tell the user how to switch to a tab:
 
 ```bash
-rex window focus -s "$REX_SESSION" <name>
+rex window focus -s "${REX_SESSION:-$REX_BLOCK}" <name>
 ```
 
 ### Launch Claude in each tab (opt-in)
@@ -147,8 +147,8 @@ For each tab that the script reported as **`created`** in this run, type the
 command into its block, then press Enter:
 
 ```bash
-rex send -s "$REX_SESSION" -b "<block_id>" 'claude "/start-ticket-worktree <KEY>"'
-rex send-key -s "$REX_SESSION" -b "<block_id>" enter
+rex send -s "${REX_SESSION:-$REX_BLOCK}" -b "<block_id>" 'claude "/start-ticket-worktree <KEY>"'
+rex send-key -s "${REX_SESSION:-$REX_BLOCK}" -b "<block_id>" enter
 ```
 
 Notes:

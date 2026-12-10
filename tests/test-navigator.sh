@@ -113,10 +113,10 @@ check "rex: ctrl+l at the right edge of nvim focuses the pane on the right" \
 	"$RIGHT" "$(until_eq "$RIGHT" rex_focused)"
 
 # --- tmux ---------------------------------------------------------------------
-# REX_SESSION is set, as in tmux in a Rex pane. The tmux pane must win.
+# REX_BLOCK is set, as in tmux in a Rex pane. The tmux pane must win.
 T() { tmux -S "$TMUX_SOCKET" -f /dev/null "$@"; }
 T new-session -d -s t -x 160 -y 40 \
-	"env REX_SESSION=$S $(nvim_cmd "$TMP/tmux-nvim.sock")"
+	"env REX_BLOCK=$LEFT $(nvim_cmd "$TMP/tmux-nvim.sock")"
 T split-window -h -d -t t:0.0 'sleep 600'
 nvim_wait "$TMP/tmux-nvim.sock" || echo "FAIL - nvim in tmux did not start"
 tmux_pane() { T display-message -p -t t '#{pane_index}'; }

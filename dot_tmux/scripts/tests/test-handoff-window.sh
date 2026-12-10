@@ -34,8 +34,8 @@ cat >"$TMP/bin/claude" <<EOF
 echo "\$*" >>"$TMP/calls"
 EOF
 chmod +x "$TMP/bin/claude"
-# tmux can run inside a Rex pane. Then both $TMUX and $REX_SESSION are set,
-# and the script must use tmux. Each run sets $REX_SESSION, and this fake rex
+# tmux can run inside a Rex pane. Then both $TMUX and $REX_BLOCK are set,
+# and the script must use tmux. Each run sets $REX_BLOCK, and this fake rex
 # fails, so a run that takes the Rex path fails its checks.
 printf '#!/bin/bash\nexit 1\n' >"$TMP/bin/rex"
 chmod +x "$TMP/bin/rex"
@@ -55,7 +55,7 @@ case "$SOCK_PATH" in *"$SOCK"*) ;; *)
 	;;
 esac
 # The script calls plain `tmux`. $TMUX points it at the test server.
-run() { TMUX="$SOCK_PATH,0,0" TMUX_PANE='' REX_SESSION=session:unused PATH="$TMP/bin:$PATH" bash "$SCRIPT" "$@"; }
+run() { TMUX="$SOCK_PATH,0,0" TMUX_PANE='' REX_BLOCK=block:unused PATH="$TMP/bin:$PATH" bash "$SCRIPT" "$@"; }
 wait_for() { # file pattern
 	local _
 	for _ in $(seq 1 50); do

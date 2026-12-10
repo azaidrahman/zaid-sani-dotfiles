@@ -62,12 +62,12 @@ You do **not** fetch or resolve the base branch yourself — `start-ticket-workt
 In order, stop at the first that yields a confident answer:
 
 1. **Argument from the user message** — extract `[A-Z]+-[0-9]+` (case-insensitive, normalize to uppercase).
-2. **Rex labels** — if `$REX_SESSION` is set, the label of this pane's block (`ticket:<KEY>` or `handoff:<KEY>`) or of its window may already carry the key:
+2. **Rex labels** — if `$REX_BLOCK` or `$REX_SESSION` is set (current Rex sets only `REX_BLOCK`; `rex -s` accepts a block ID), the label of this pane's block (`ticket:<KEY>` or `handoff:<KEY>`) or of its window may already carry the key:
 
    ```bash
-   rex block ls -s "$REX_SESSION" --json | jq -r --arg b "$REX_BLOCK" '.blocks[] | select(.block_id == $b) | .label, .window_id' \
+   rex block ls -s "${REX_SESSION:-$REX_BLOCK}" --json | jq -r --arg b "$REX_BLOCK" '.blocks[] | select(.block_id == $b) | .label, .window_id' \
      | { read -r blabel; read -r wid; echo "block: $blabel"
-         rex window ls -s "$REX_SESSION" --json | jq -r --arg w "$wid" '.windows[] | select(.window_id == $w) | "window: \(.label)"'; }
+         rex window ls -s "${REX_SESSION:-$REX_BLOCK}" --json | jq -r --arg w "$wid" '.windows[] | select(.window_id == $w) | "window: \(.label)"'; }
    ```
 
    <!-- tmux disabled:
@@ -244,15 +244,15 @@ Two distinct situations. Choosing the wrong one is the central failure mode: ren
 
 ### Mode A — one ticket, you'll work in the current window
 
-The default for a plain single `start GTI-NNN`. Rename the current Rex window (the tab) *in place* so it is labeled for the ticket. If `$REX_SESSION` is set, do it automatically (don't ask); if not, skip silently — don't surface "you're not in Rex", it's noise.
+The default for a plain single `start GTI-NNN`. Rename the current Rex window (the tab) *in place* so it is labeled for the ticket. If `$REX_BLOCK` or `$REX_SESSION` is set, do it automatically (don't ask); if not, skip silently — don't surface "you're not in Rex", it's noise.
 
 1. Build the short label with the Step-4 squeeze rules, capped ~15 chars.
 2. `LABEL="<KEY> <short-label>"` (e.g. `GTI-273 project-nova`), total ≤ 25 chars.
 3. Rename the window that holds this pane. Resolve its ID from `$REX_BLOCK` — the user may look at a different window, so never rename "the active window":
 
    ```bash
-   WID=$(rex block ls -s "$REX_SESSION" --json | jq -r --arg b "$REX_BLOCK" '.blocks[] | select(.block_id == $b) | .window_id')
-   rex window rename -s "$REX_SESSION" "$WID" "$LABEL"
+   WID=$(rex block ls -s "${REX_SESSION:-$REX_BLOCK}" --json | jq -r --arg b "$REX_BLOCK" '.blocks[] | select(.block_id == $b) | .window_id')
+   rex window rename -s "${REX_SESSION:-$REX_BLOCK}" "$WID" "$LABEL"
    ```
 
    Do not change the label of the block. It can hold a tag such as `handoff:<KEY>`, and [[handoff]] finds its tab by that tag.
@@ -286,7 +286,7 @@ To leave the worktree later in the same session, use `ExitWorktree` with `action
 
 ### Mode B — a Rex tab per ticket, the user switches to it
 
-Use this whenever the user says "its own tab", "its own session", "so I can hop between them", or starts **more than one** ticket. Pass `--session` to the script. It opens a Rex window in the current Rex session (`$REX_SESSION`), with one shell block that starts in the worktree. It does not focus the new window, so the user stays where they are. It tags the block `ticket:<KEY>`. If a placed block already has the label `ticket:<KEY>` or `handoff:<KEY>`, it opens no second window. Do **not** hand-roll `rex window new`, `rex api call … session.new_window`, name sanitizing, or the tag check — that is exactly what the script exists to get right.
+Use this whenever the user says "its own tab", "its own session", "so I can hop between them", or starts **more than one** ticket. Pass `--session` to the script. It opens a Rex window in the current Rex session (the one that holds `$REX_BLOCK`), with one shell block that starts in the worktree. It does not focus the new window, so the user stays where they are. It tags the block `ticket:<KEY>`. If a placed block already has the label `ticket:<KEY>` or `handoff:<KEY>`, it opens no second window. Do **not** hand-roll `rex window new`, `rex api call … session.new_window`, name sanitizing, or the tag check — that is exactly what the script exists to get right.
 
 ```bash
 "$SH" "$KEY" "$TYPE" "$SLUG" --session
@@ -296,12 +296,12 @@ Use this whenever the user says "its own tab", "its own session", "so I can hop 
 Tell the user the tab name, and the command to switch to it:
 
 ```
-rex window focus -s "$REX_SESSION" <NAME>
+rex window focus -s "${REX_SESSION:-$REX_BLOCK}" <NAME>
 ```
 
 | `session:` reason | Means |
 |---|---|
-| `skipped:no-rex` | `$REX_SESSION` is not set. The worktree is ready; say so and give the path. |
+| `skipped:no-rex` | `$REX_BLOCK` and `$REX_SESSION` are not set. The worktree is ready; say so and give the path. |
 | `skipped:no-rex-cli` | `rex` or `jq` is not on `PATH`. The worktree is ready; say so. |
 | `skipped:rex-error` | The Rex server refused the new window. The worktree is ready; say so. |
 
@@ -362,7 +362,7 @@ GTI-401  feat   feat/GTI-401-rate-limiting-public-api    GTI-401-rate-limiting-.
 GTI-402  fix    fix/GTI-402-null-pointer-auth-token      GTI-402-null-pointer-...      created       → In Progress
 GTI-403  chore  chore/GTI-403-bump-terraform-provider    GTI-403-bump-terraform-...    already-live  already In Progress
 
-Switch:  rex window focus -s "$REX_SESSION" GTI-401-rate-limiting-public-api
+Switch:  rex window focus -s "${REX_SESSION:-$REX_BLOCK}" GTI-401-rate-limiting-public-api
 ```
 
 <!-- tmux disabled: "Attach:  tmux switch-client -t GTI-401-rate-limiting-public-api   (or `attach` from outside tmux)" -->
@@ -403,7 +403,7 @@ SH=~/.claude/skills/start-ticket-worktree/start-ticket-worktree.sh
 "$SH" GTI-273 feat project-nova            # then rename this pane's Rex window (Step 6 Mode A)
 
 # A Rex tab per ticket (Mode B):
-"$SH" GTI-273 feat project-nova --session  # → rex window focus -s "$REX_SESSION" GTI-273-project-nova
+"$SH" GTI-273 feat project-nova --session  # → rex window focus -s "${REX_SESSION:-$REX_BLOCK}" GTI-273-project-nova
 
 # Batch — fetch once, loop with --no-fetch:
 git -C "$REPO" fetch --prune origin

@@ -32,7 +32,7 @@ local function focus_pane(side)
 	if env.in_tmux then
 		cmd = { "tmux", "select-pane", "-t", vim.env.TMUX_PANE, SIDES[side].tmux }
 	elseif env.in_rex and SIDES[side].rex then
-		cmd = { "rex", "focus", "-s", vim.env.REX_SESSION, SIDES[side].rex }
+		cmd = { "rex", "focus", "-s", env.rex_target, SIDES[side].rex }
 	end
 	if cmd then
 		vim.system(cmd)

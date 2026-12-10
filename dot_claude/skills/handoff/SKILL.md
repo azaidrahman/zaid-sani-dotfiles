@@ -107,7 +107,7 @@ The script opens a window rooted in the worktree and starts `claude` with a prom
 The script picks the terminal from the environment:
 
 - If `$TMUX` is set, it opens a tmux window in the current tmux session. This also applies when tmux runs inside a Rex pane.
-- If `$TMUX` is not set and `$REX_SESSION` is set, it opens a Rex tab (a Rex window) in that Rex session.
+- If `$TMUX` is not set and `$REX_BLOCK` (or `$REX_SESSION`) is set, it opens a Rex tab (a Rex window) in that Rex session.
 
 The script tags each window with the key. In tmux, the tag is the `@handoff_key` window option. In Rex, the tag is the label of the pane: `handoff:<KEY>`. If a window with that tag is open, the script selects it and opens no second window. The user can rename the window or the tab, and the tag stays.
 
