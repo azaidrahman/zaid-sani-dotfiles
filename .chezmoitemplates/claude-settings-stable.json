@@ -187,8 +187,8 @@
         "datadog@claude-plugins-official": true,
         "eli5@claude-community": false,
         "todoist@doist": false,
-        "meta@gtech-skills": true,
-        "platform@gtech-skills": true,
+        "meta@gtech-skills": false,
+        "platform@gtech-skills": false,
         "general@gtech-skills": true
     },
     "extraKnownMarketplaces": {

@@ -21,8 +21,11 @@ swift-lsp@claude-plugins-official
 
 # --- gtech (Bitbucket: get-rnd/gtech-skills) ---
 general@gtech-skills
-meta@gtech-skills
-platform@gtech-skills
+# meta and platform are off for all sessions. The repo that needs each one
+# turns it on in its own .claude/settings.local.json (git ignores the file):
+#   gtech-skills -> meta, gtech-atlas -> platform
+meta@gtech-skills disabled
+platform@gtech-skills disabled
 
 # --- third-party ---
 # The bkt plugin was removed: Bitbucket and Jira work goes through twg now.
