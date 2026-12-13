@@ -175,6 +175,20 @@ variables. For pipeline variables only, use `/opt/homebrew/bin/bkt variable`.
 If you do not know the `twg` command, use the `twg` skill or run
 `twg <command> --help`.
 
+## The model of a subagent
+
+Subagents use a large part of my weekly usage limit. Use the least costly
+model that can do the work.
+
+- For search, reading, research, or a change that has a clear plan, use
+  `sonnet`.
+- For a review, a design, or a difficult bug, you can use the model of the
+  session.
+- Do not use a model that costs more than the model of the session.
+
+If you do not set a model, the subagent uses the default model. The default
+model can be different from the model of the session.
+
 ## Active work context
 
 I use a `ctx` system. It connects a work context (a ticket, a project, or a
