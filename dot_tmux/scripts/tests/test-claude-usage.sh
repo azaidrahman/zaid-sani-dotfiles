@@ -60,7 +60,7 @@ check "epoch_from_iso reads a UTC instant" "1782129600" \
 
 # --- the claude provider : raw CLI text -> canonical blob ------------------
 PROVIDER=claude
-FIXTURE="Current session: 12% used · resets Jun 22 at 4pm (Asia/Kuala_Lumpur)
+FIXTURE="Current session: 12% used · 37m of 5h · resets Jun 22 at 4pm (Asia/Kuala_Lumpur)
 Current week (all models): 78% used · resets Jun 26 at 9am (Asia/Kuala_Lumpur)
 Current week (Fable): 47% used"
 

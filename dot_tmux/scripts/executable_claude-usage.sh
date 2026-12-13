@@ -461,16 +461,17 @@ p_claude_tag() {
 # 0.9s, and it is the whole cost of the popup.
 p_claude_fetch() { claude --strict-mcp-config --setting-sources '' -p /usage 2>&1; }
 
-# The CLI prints lines like "Current session: 12% used · resets Jun 22 at 4pm
-# (Asia/Kuala_Lumpur)". A bar shows a limit window, so a row becomes a QUOTA
-# only when it carries a reset clause. A percentage with no reset is not a
+# The CLI prints lines like "Current session: 12% used · 37m of 5h · resets
+# Jun 22 at 4pm (Asia/Kuala_Lumpur)". The middle part, which shows the elapsed
+# time, is optional, because older CLIs do not print it. A bar shows a limit
+# window, so a row becomes a QUOTA only when it carries a reset clause. A percentage with no reset is not a
 # window that the plan meters any more, so it falls through to a NOTE, which
 # the quota view hides while real bars exist. Anything else is a NOTE too.
 p_claude_normalize() {
   local line epoch win
   while IFS= read -r line || [ -n "$line" ]; do
-    if [[ $line =~ ^(.+):\ *([0-9]+)%\ used\ *·\ *resets\ (.*)$ ]]; then
-      epoch=$(epoch_from_ampm "${BASH_REMATCH[3]}")
+    if [[ $line =~ ^(.+):\ *([0-9]+)%\ used\ *·\ *(.*·\ *)?resets\ (.*)$ ]]; then
+      epoch=$(epoch_from_ampm "${BASH_REMATCH[4]}")
       win=$(window_len "${BASH_REMATCH[1]}")
       printf 'QUOTA\t%s\t%s\t%s\t%s\n' \
         "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${epoch:--}" "${win:--}"
