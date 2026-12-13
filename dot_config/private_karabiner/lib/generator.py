@@ -740,3 +740,30 @@ def generate_hyper_fkey_index(hyper_data, labels):
             disp = f'{HYPER_MOD_SYMBOLS.get(mod, mod)}{key}' if mod != '-' else key
             rows.append('\t'.join([fkey.upper(), fkey_glyphs(to_mods), 'hyper', disp, label]))
     return rows
+
+
+# -- Media keys on fn+F-key ---------------------------------------------------
+
+def generate_fn_media_rules(data):
+    """Make one rule block for each profile from config/fn-media.yaml.
+
+    Goku cannot write one rule for two profiles. Thus the same "keys" list
+    goes into one block for each name in "profiles".
+    """
+    header = ';; BEGIN FN-MEDIA-RULES (auto-generated from config/fn-media.yaml)'
+    footer = ';; END FN-MEDIA-RULES'
+    rules = []
+    for key, action in (data.get('keys') or {}).items():
+        to = action if action.startswith(('{', ':', '[')) else f':{action}'
+        rules.append(f'[:!F{key:<4s}{to}]')
+    if not rules:
+        return header + '\n' + footer
+    lines = [header]
+    for profile in data.get('profiles') or []:
+        lines.append(f'  {{:des "Media keys on fn+F-key ({profile})"')
+        lines.append('   :rules')
+        lines.append(f'   [:{profile}')
+        lines.extend(f'    {r}' for r in rules[:-1])
+        lines.append(f'    {rules[-1]}]}}')
+    lines.append(footer)
+    return '\n'.join(lines)

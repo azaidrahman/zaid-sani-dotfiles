@@ -1,8 +1,8 @@
 ;; Goku (GokuRakuJoudo) configuration for Karabiner-Elements
 ;; Generates complex_modifications in ~/.config/karabiner/karabiner.json
 ;;
-;; Note: Device simple_modifications and fn_function_keys are managed
-;; by Karabiner UI, not by this file.
+;; Note: this file does not manage the device simple_modifications or the
+;; fn_function_keys. run_onchange_after_goku.sh writes them after goku runs.
 ;;
 ;; IMPORTANT: Edit this file, not karabiner.edn directly.
 ;; Run ./build.sh to merge layers.edn and regenerate.
@@ -175,6 +175,9 @@
     ;; running; falls through to normal system volume everywhere else)
     [:!Ocomma  :volume_decrement]
     [:!Operiod :volume_increment]]}
+
+;; BEGIN FN-MEDIA-RULES (auto-generated from config/fn-media.yaml)
+;; END FN-MEDIA-RULES
 
   {:des "App switcher (Left Option layer)"
    :rules

@@ -1,0 +1,30 @@
+# Media keys on fn+F-key.
+#
+# The profiles in "profiles" send the standard F1 to F12 without fn. The
+# fn_function_keys in run_onchange_after_goku.sh.tmpl do that. Thus these
+# profiles need a rule to get the media keys back on fn+F-key. On the Mac
+# keyboard, right Option sends fn.
+#
+# The build makes one rule block for each profile from the same "keys" list.
+# Goku cannot write a rule for two profiles, so the build writes the copies.
+#
+# Format:
+#   key: action       # a goku key code, or a goku "to" map such as {:ckey :x}
+#
+# Goku cannot send the Apple vendor codes for Spotlight (F4) and Do Not
+# Disturb (F6). Thus F4 and F6 are not in the list, and fn+F4 and fn+F6 send
+# F4 and F6.
+
+profiles: [Zaid, WoW]
+
+keys:
+  f1: display_brightness_decrement
+  f2: display_brightness_increment
+  f3: mission_control
+  f5: "{:ckey :dictation}"
+  f7: rewind
+  f8: play_or_pause
+  f9: fast_forward
+  f10: mute
+  f11: volume_decrement
+  f12: volume_increment

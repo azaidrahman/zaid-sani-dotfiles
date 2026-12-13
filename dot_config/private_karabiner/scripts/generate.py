@@ -10,6 +10,8 @@ Writes: karabiner.edn (between BEGIN/END markers), data/fkey-pool.json,
 """
 import re, sys, os
 
+import yaml
+
 # Add parent dir to path so we can import lib/
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
@@ -22,7 +24,8 @@ from lib.generator import (LAYERS, generate_app_rules, generate_layer,
                             generate_hyper_rules, generate_hyper_help,
                             load_hyperkeys, print_mapping, generate_key_index,
                             generate_fkey_index, generate_hyper_fkey_index,
-                            live_fkey_actions, check_hyper_misc)
+                            live_fkey_actions, check_hyper_misc,
+                            generate_fn_media_rules)
 from lib import kmhotkeys
 
 # -- Paths --------------------------------------------------------------------
@@ -34,6 +37,7 @@ yaml_path = os.path.join(config, 'help-text.yaml')
 shortcuts_path = os.path.join(config, 'shortcuts.yaml')
 hyperkeys_path = os.path.join(config, 'hyperkeys.yaml')
 extras_path = os.path.join(config, 'extras.yaml')
+fn_media_path = os.path.join(config, 'fn-media.yaml')
 pool_path = os.path.join(dir_path, 'data', 'fkey-pool.json')
 edn_path = os.path.join(dir_path, 'karabiner.edn')
 
@@ -178,6 +182,11 @@ edn = replace_block(edn, r';; BEGIN WORKSPACE-RULES.*?;; END WORKSPACE-RULES', w
 hyper_block = generate_hyper_rules(hyper_data, hyper_labels)
 if hyper_block:
     edn = replace_block(edn, r';; BEGIN HYPER-RULES.*?;; END HYPER-RULES', hyper_block, 'hyper-rules')
+
+# Media keys on fn+F-key: one block for each profile, from one key list
+with open(fn_media_path) as f:
+    fn_media_block = generate_fn_media_rules(yaml.safe_load(f) or {})
+edn = replace_block(edn, r';; BEGIN FN-MEDIA-RULES.*?;; END FN-MEDIA-RULES', fn_media_block, 'fn-media-rules')
 
 # -- Check --------------------------------------------------------------------
 
