@@ -1,6 +1,6 @@
 ---
 name: ctx
-description: Use when the user wants to save an artifact (HTML, note, data) to their active work context, check what's in their context, look at their research files, switch context to a different ticket or topic, or reference "my ctx" / "my context" / "my research". Also use proactively when generating a persistent HTML artifact the user might want to refer back to.
+description: Use when the user wants to save an artifact (HTML, note, data) to their active work context, check what's in their context, look at their research files, switch context to a different ticket or topic, or reference "my ctx" / "my context" / "my research". Also use proactively when generating a persistent HTML artifact the user might want to refer back to. To save or continue a work thread, use ctx-save or ctx-recall.
 ---
 
 # ctx — Active Work Context
@@ -15,7 +15,11 @@ there persist across sessions and are accessible on both aqua and onyx.
 ~/.config/active-ctx        # plain text: current context name (e.g. "GTI-197")
 ~/ctx/<name>/               # the context directory — any files live here
 $CTX_DIR                    # env var → ~/ctx/<name>/ (set at shell startup)
+~/ctx/<name>/threads/       # saved work threads: one <slug>.md file for each thread
 ```
+
+The `threads/` folder belongs to two other skills. Use `ctx-save` to write a
+thread. Use `ctx-recall` to list the open threads and to continue one.
 
 ## Reading the active context
 
@@ -39,6 +43,10 @@ ls -lh ~/ctx/"$name"/ 2>/dev/null || echo "(empty)"
 ```
 
 ### Save a file to the active context
+
+If the user wants to save this session or this work thread ("save this
+session", "checkpoint", "save this thread"), use `ctx-save`. Do not write the
+file here.
 
 Write to `~/ctx/<name>/<filename>` using the Write tool. Use descriptive,
 kebab-case filenames (e.g. `gti-197-cost-analysis.html`, `notes.md`).

@@ -200,11 +200,13 @@ topic) to a local directory.
   artifacts, notes, data, or other files.
 - `$CTX_DIR` is an environment variable in each shell. It points to the
   directory of the active context.
+- `~/ctx/<name>/threads/` holds saved work threads. Use the skill `ctx-save` to
+  write one. Use the skill `ctx-recall` to continue one.
 
 Do not read, scan, or summarize the active context when a session starts.
 Read it only when I ask, for example "look at my research" or "check my
 context". Use `$CTX_DIR` directly. Do not read `~/.config/active-ctx` or list
-`~/ctx/*`.
+`~/ctx/*`. The skill `ctx-recall` is an exception when I ask for it.
 
 When you save an HTML artifact for me, write it to `$CTX_DIR`. If `$CTX_DIR`
 is not set, write it to `~/ctx/<name>/`.
