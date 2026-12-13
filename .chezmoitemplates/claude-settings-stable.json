@@ -1,6 +1,7 @@
 {
     "env": {
         "CLAUDE_CODE_ENABLE_AUTO_MODE": "1",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
         "CLAUDE_CODE_PLUGIN_DIRS": "~/.claude/mods/workbench:~/.claude/mods/chat-cards:~/.claude/mods/image-peek"
     },
     "permissions": {
@@ -175,16 +176,19 @@
     },
     "enabledPlugins": {
         "pyright-lsp@claude-plugins-official": true,
-        "context7@claude-plugins-official": true,
+        "context7@claude-plugins-official": false,
         "hookify@claude-plugins-official": true,
         "superpowers@claude-plugins-official": true,
         "code-review@claude-plugins-official": true,
         "commit-commands@claude-plugins-official": true,
         "security-guidance@claude-plugins-official": true,
         "swift-lsp@claude-plugins-official": true,
-        "atlassian@claude-plugins-official": true,
-        "meta@gtech-skills": true,
-        "platform@gtech-skills": true,
+        "atlassian@claude-plugins-official": false,
+        "datadog@claude-plugins-official": true,
+        "eli5@claude-community": false,
+        "todoist@doist": false,
+        "meta@gtech-skills": false,
+        "platform@gtech-skills": false,
         "general@gtech-skills": true
     },
     "extraKnownMarketplaces": {

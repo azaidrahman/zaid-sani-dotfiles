@@ -8,3 +8,5 @@
 claude-plugins-official anthropics/claude-plugins-official
 gtech-skills https://bitbucket.org/get-rnd/gtech-skills.git
 revdiff umputun/revdiff
+claude-community anthropics/claude-plugins-community
+doist doist/todoist-mcp
