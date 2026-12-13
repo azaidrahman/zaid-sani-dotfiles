@@ -443,15 +443,31 @@ drv_focus_tab() {
 # window. Focus the tab (see drv_focus_tab), then press ⌘\ (key code 42), the
 # shortcut of "Move Tab to New Window" (see check 9). Then focus the new
 # window.
+# To focus the tab, the driver makes it the active tab of its window, and it
+# can show a different workspace in that window. After the move, Vivaldi
+# selects a different tab in the old window. Thus, before the move, keep the
+# active tab of the old window. After the move, show its workspace again (see
+# check 2) and activate it.
 drv_tab_window() {
-  local before new
+  local before new old prev prev_pos pos
   if [ "$2" = - ]; then
     echo "no tab to move" >&2
     return 1
   fi
+  prev=$(viv_js actives | awk -F'\t' -v w="$1" '$1 == w { print $2 }')
+  [ "$prev" != "$2" ] || prev=
   drv_focus_tab "$@" || return 1
+  old=$("$AEROSPACE_BIN" list-windows --focused --format '%{window-id}')
   before=$(aero_ids | tr '\n' ' ')
   viv_press 42 command || return 1
   new=$(aero_wait_new "$before") || return 1
+  if [ -n "$prev" ] && prev_pos=$(viv_js tab-position "$prev"); then
+    pos=${3:-}
+    [ -n "$pos" ] || pos=$(viv_js tab-position "$2") || pos=
+    if [ "$prev_pos" != "$pos" ] && [ -n "$old" ]; then
+      aero_focus "$old" && viv_key "$prev_pos"
+    fi
+    viv_js activate "$prev" > /dev/null
+  fi
   aero_focus "$new"
 }
