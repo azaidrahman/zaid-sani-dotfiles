@@ -7,10 +7,10 @@
 # messages with tmux. This script does the same checks, and shows the
 # messages in the float:
 #
-#   not a git work tree      -> a message in the float
-#   more than one worktree   -> pick a worktree in fzf, then `tuicr -w` there
-#   one worktree, changes    -> `tuicr -w` in the pane path
-#   one worktree, no changes -> a message in the float
+#   not a git work tree                -> a message in the float
+#   more than one worktree             -> pick a worktree in fzf, then tuicr there
+#   one worktree, something to review  -> tuicr in the pane path
+#   one worktree, nothing to review    -> a message in the float
 #
 # A message closes the float after a few seconds, or when you press a key.
 #
@@ -19,8 +19,11 @@
 # If you pick a worktree and a shell owns the pane (the block id), the gate
 # types `cd` into that pane, as in tmux. It does not type into Claude or nvim.
 #
-# `tuicr -w` reviews the uncommitted changes. tuicr keeps the comments in its
-# session store, so Claude can read them with `tuicr review comments`.
+# tuicr reviews the commits that are not pushed and the changes that are not
+# committed, staged or not. The --review form of the tmux picker opens it. That
+# form also makes a yank in tuicr reach the Mac that shows the pane (aqua or
+# onyx). tuicr keeps the comments in its session store, so Claude can read them
+# with `tuicr review comments`.
 set -euo pipefail
 
 PICKER=${WORKTREE_PICKER:-$HOME/.tmux/scripts/worktree-picker.sh}
@@ -39,8 +42,13 @@ say() {
   exit 0
 }
 
-# changed DIR — true if the work tree of DIR has changes.
-changed() { [[ -n "$(git -C "$1" status --porcelain 2>/dev/null)" ]]; }
+# review DIR — open tuicr on the unpushed commits and the changes of DIR. If
+# DIR has neither, show a message.
+review() {
+  bash "$PICKER" --review "$1" ||
+    say "No changes and no unpushed commits in $(basename "$1")."
+  exit 0
+}
 
 if ! git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   say "Not a git repo: $cwd"
@@ -51,12 +59,7 @@ fi
 worktrees=$(git -C "$cwd" worktree list --porcelain | grep -c '^worktree ' || true)
 
 if [[ "${worktrees:-0}" -le 1 ]]; then
-  changed "$cwd" || say "No changes in $(basename "$cwd")."
-  cd "$cwd"
-  # tuicr can exit 1, for example if an agent commits before it starts. Its
-  # status is not a failure of the gate.
-  tuicr -w || true
-  exit 0
+  review "$cwd"
 fi
 
 cd "$cwd"
@@ -90,6 +93,4 @@ if [[ -n "$block" ]] && safe_path "$sel"; then
   esac
 fi
 
-changed "$sel" || say "No changes in $(basename "$sel")."
-cd "$sel"
-tuicr -w || true
+review "$sel"

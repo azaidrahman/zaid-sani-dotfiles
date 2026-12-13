@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# pbcopy for tuicr. It copies to the Mac that you use, also when the pane runs
+# on the other Mac.
+#
+# On macOS, tuicr copies with `pbcopy` and nothing else when pbcopy succeeds.
+# pbcopy writes to the clipboard of the Mac that runs tuicr. If you look at an
+# onyx pane from aqua (a Rex session or SSH into tmux), the copy stays on onyx.
+#
+# The prefix+e launchers put this directory first in the PATH of tuicr only
+# (see run_review in ~/.tmux/scripts/worktree-picker.sh). This script does
+# two copies:
+#
+#   1. The real pbcopy: the clipboard of this Mac.
+#   2. OSC 52: the terminal that shows the pane sets its own clipboard.
+#      - In tmux: `tmux load-buffer -w`. tmux sends OSC 52 to the client.
+#        This is the method that tuicr uses in tmux.
+#      - Outside tmux (Rex): the escape sequence goes to /dev/tty. tuicr
+#        sends the stdout of pbcopy to /dev/null, so stdout does not work.
+#
+# The nvim config does the same two copies in Rex (core/options.lua).
+#
+# The exit status is the status of the real pbcopy. If it fails, tuicr tries
+# its own methods.
+#
+# A test sets TUICR_PBCOPY to a stub, so that it does not change the real
+# clipboard.
+set -u
+
+# $(...) removes trailing newlines. The x keeps them.
+text=$(
+  cat
+  printf x
+)
+text=${text%x}
+
+printf '%s' "$text" | "${TUICR_PBCOPY:-/usr/bin/pbcopy}"
+status=$?
+
+if [[ -n "${TMUX:-}" ]]; then
+  printf '%s' "$text" | tmux load-buffer -w - 2>/dev/null || true
+elif { : >/dev/tty; } 2>/dev/null; then
+  printf '\033]52;c;%s\a' "$(printf '%s' "$text" | base64 | tr -d '\n')" >/dev/tty
+fi
+
+exit "$status"

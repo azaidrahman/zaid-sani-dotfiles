@@ -5,10 +5,13 @@
 -- The float runs scripts/diff-review.sh. The script does the same checks as
 -- the tmux script:
 --
---   not a git work tree      -> a message in the float
---   more than one worktree   -> pick a worktree in fzf, then `tuicr -w` there
---   one worktree, changes    -> `tuicr -w` in the directory of the pane
---   one worktree, no changes -> a message in the float
+--   not a git work tree                -> a message in the float
+--   more than one worktree             -> pick a worktree in fzf, then tuicr there
+--   one worktree, something to review  -> tuicr in the directory of the pane
+--   one worktree, nothing to review    -> a message in the float
+--
+-- tuicr shows the commits that are not pushed and the changes that are not
+-- committed, staged or not.
 --
 -- To keep the float as a regular pane, use the dock_float action (dock.lua).
 -- The pane goes on the right of the pane where you pressed the key.
