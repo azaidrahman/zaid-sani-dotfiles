@@ -6,10 +6,11 @@
 #      would come up with it enabled and diverge from the others)
 
 # --- official ---
-atlassian@claude-plugins-official
+atlassian@claude-plugins-official disabled
 code-review@claude-plugins-official
 commit-commands@claude-plugins-official
-context7@claude-plugins-official
+context7@claude-plugins-official disabled
+datadog@claude-plugins-official
 frontend-design@claude-plugins-official disabled
 hookify@claude-plugins-official
 mattpocock-skills@claude-plugins-official
@@ -26,3 +27,6 @@ platform@gtech-skills
 # --- third-party ---
 # The bkt plugin was removed: Bitbucket and Jira work goes through twg now.
 revdiff@revdiff disabled
+eli5@claude-community disabled
+# Use the td CLI (todoist-cli skill). The MCP plugin was never used.
+todoist@doist disabled
