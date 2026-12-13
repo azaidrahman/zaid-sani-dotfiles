@@ -68,7 +68,8 @@ EOF
 # "make new window" adds window 20 to the AeroSpace windows, and returns the
 # Vivaldi id 777. If the last argument is a URL, "new-window <URL>" goes to
 # the log. "vivaldi.js windows" returns $STUB_VIV, and
-# "vivaldi.js window-title" returns $STUB_WTITLE. Key codes with their
+# "vivaldi.js window-title" returns $STUB_WTITLE. "vivaldi.js actives" returns
+# $STUB_ACTIVES, and "vivaldi.js tab-position" returns $STUB_POS. Key codes with their
 # modifiers, and window closes, go to the log. A key with ⌘ (the shortcut
 # "Move Tab to New Window") also adds window 20.
 cat > "$TMP/bin/osascript" <<'EOF'
@@ -83,6 +84,8 @@ case "$*" in
   *vivaldi.js*windows) printf '%s\n' "$STUB_VIV"; exit 0 ;;
   *vivaldi.js*window-empty*) echo "$STUB_EMPTY"; exit 0 ;;
   *vivaldi.js*window-title*) echo "$STUB_WTITLE"; exit 0 ;;
+  *vivaldi.js*actives*) printf '%s\n' "$STUB_ACTIVES"; exit 0 ;;
+  *vivaldi.js*tab-position*) echo "$STUB_POS"; exit 0 ;;
 esac
 if [ "${1:-}" = - ]; then
   body=$(cat)
@@ -150,6 +153,7 @@ run() {
     BROWSER_DRIVER="${BROWSER_DRIVER:-}" BROWSER_WAIT_TRIES=2 \
     STUB_FOCUSED="${STUB_FOCUSED:-}" STUB_TITLES="${STUB_TITLES:-}" \
     STUB_VIV="${STUB_VIV:-}" STUB_EMPTY="${STUB_EMPTY:-}" STUB_WTITLE="${STUB_WTITLE:-}" \
+    STUB_ACTIVES="${STUB_ACTIVES:-}" STUB_POS="${STUB_POS:-}" \
     /bin/bash "$BROWSER" "$@" 2>/dev/null)
   status=$?
   actual="out=$out log=$(tr '\n' ' ' < "$TMP/log")state=$(cat "$state/current" 2>/dev/null)"
@@ -255,12 +259,19 @@ BROWSER_DRIVER=vivaldi STUB_WTITLE=Video \
   STUB_TITLES=$'10|true|true|Mail - Vivaldi\n11|false|false|Video - Vivaldi' \
   run "focus tab: the tab - only shows the workspace" 0 \
   "aerospace focus --window-id 11;;key 19" "activate" - focus-tab 5 - 1
-# tab-window: focus the tab as focus-tab does, then press ⌘\ (key code 42),
-# and focus the new window 20.
-BROWSER_DRIVER=vivaldi STUB_WTITLE=Video \
-  STUB_TITLES=$'10|true|true|Mail - Vivaldi\n11|false|false|Video - Vivaldi' \
-  run "tab window: move the tab to a new window" 0 \
-  "activate 42;;key 42 command;;aerospace focus --window-id 20" - - tab-window 5 42 2
+# tab-window: focus the tab as focus-tab does, then press ⌘\ (key code 42).
+# Then activate tab 41 again, the old active tab of window 5, and focus the
+# new window 20. If tab 41 is in a different workspace (position 1), first
+# focus the old window 11 and show that workspace (⌃⇧2 is key code 19).
+for row in \
+  "same workspace|2|activate 42;;key 42 command;;activate 41 aerospace focus --window-id 20|key 19" \
+  "other workspace|1|key 42 command aerospace focus --window-id 11 key 19 control shift osascript -l JavaScript $home/drivers/vivaldi.js $TMP/viv-prefs.json activate 41 aerospace focus --window-id 20|-"; do
+  IFS='|' read -r name prev_pos expect forbid <<< "$row"
+  BROWSER_DRIVER=vivaldi STUB_WTITLE=Video STUB_FOCUSED=11 STUB_ACTIVES=$'5\t41\tnormal' STUB_POS=$prev_pos \
+    STUB_TITLES=$'10|true|true|Mail - Vivaldi\n11|false|false|Video - Vivaldi' \
+    run "tab window: move the tab to a new window, restore the old tab ($name)" 0 \
+    "$expect" "$forbid" - tab-window 5 42 2
+done
 BROWSER_DRIVER=vivaldi run "close tab: close the tab in its window" 0 \
   "viv-prefs.json close 5 42" - - close-tab 5 42
 
