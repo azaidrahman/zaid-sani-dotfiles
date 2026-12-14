@@ -480,6 +480,14 @@ files = [
 ]
 
 [[member]]
+name = "tuicr-pbcopy"
+about = "Copy from tuicr to the clipboard of the Mac that shows the pane"
+files = [
+  "dot_config/tuicr/bin",
+  "tests/test-tuicr-pbcopy.sh",
+]
+
+[[member]]
 name = "claude-resurrect"
 about = "Start a Claude conversation again after tmux-resurrect restores a pane"
 files = ["dot_local/bin/executable_claude-resurrect"]

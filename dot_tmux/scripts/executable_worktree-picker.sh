@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # prefix+e's worktree picker: choose which of the repo's git worktrees to review,
-# then open `tuicr -w` there. Reached from claude-diff-review.sh when the repo has
+# then open tuicr there. Reached from claude-diff-review.sh when the repo has
 # more than one worktree — see
 # docs/superpowers/specs/2026-07-30-prefix-e-worktree-picker-design.md.
+#
+# tuicr shows the commits that are not pushed and the changes that are not
+# committed (staged or not). See review_args. Thus you can review a commit
+# after it is made, before the push.
 #
 # Worktrees only. This deliberately does NOT browse directories or filenames the
 # way the dir-picker it replaced did; if you want a different directory, cd there
@@ -18,7 +22,63 @@
 #
 # $1 — pane id, for the conditional `cd` on accept. Or `--list` to print the raw
 #      rows and exit (test seam: fzf needs a tty, row rendering does not).
+#      Or `--review-args <dir>` to print the tuicr arguments for <dir>, or
+#      `--review <dir>` to open tuicr on <dir> (exit 3 if <dir> has nothing to
+#      review). The prefix+e gates of tmux and Rex use these forms.
 set -euo pipefail
+
+# review_args DIR: print the tuicr arguments that review DIR, one on each line.
+# Print nothing if DIR has nothing to review.
+#
+#   -r <base>..HEAD  if HEAD has commits that are not pushed. The base is the
+#                    upstream branch. If the branch has no upstream, the base
+#                    is origin/HEAD. If neither exists, this part is skipped.
+#   -w               if the work tree has changes, staged or not.
+#
+# tuicr shows the two together when it gets both.
+review_args() {
+  local dir=$1 base
+  if base=$(git -C "$dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) ||
+    base=$(git -C "$dir" rev-parse --abbrev-ref origin/HEAD 2>/dev/null); then
+    if [[ -n "$(git -C "$dir" rev-list -n 1 "$base..HEAD" 2>/dev/null)" ]]; then
+      printf -- '-r\n%s..HEAD\n' "$base"
+    fi
+  fi
+  if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
+    printf -- '-w\n'
+  fi
+}
+
+# run_review DIR: open tuicr on DIR with review_args. Return 3 and open nothing
+# if DIR has nothing to review.
+#
+# ~/.config/tuicr/bin goes first in the PATH of tuicr. It holds a pbcopy that
+# also copies with OSC 52. Thus a yank in tuicr gets to the Mac that shows the
+# pane, also from aqua. See that script.
+run_review() {
+  local dir=$1 args=() arg
+  while IFS= read -r arg; do args+=("$arg"); done < <(review_args "$dir")
+  ((${#args[@]} > 0)) || return 3
+  cd "$dir"
+  # tuicr can still exit 1, for example if an agent pushes before it starts.
+  # That is not a script failure — `|| true` keeps tmux from adding a
+  # `returned 1` banner on top of tuicr's message.
+  #
+  # NOT `exec tuicr ... || true`: exec replaces this shell, so the `|| true`
+  # would never run and tuicr's exit 1 would become the script's exit status —
+  # exactly the banner we are trying to avoid. Run it as a child instead.
+  PATH="$HOME/.config/tuicr/bin:$PATH" tuicr "${args[@]}" || true
+}
+
+if [[ "${1:-}" == "--review-args" ]]; then
+  review_args "${2:?directory required}"
+  exit 0
+fi
+
+if [[ "${1:-}" == "--review" ]]; then
+  run_review "${2:?directory required}" || exit 3
+  exit 0
+fi
 
 # Rows for every worktree in this repo, current one first.
 #
@@ -104,12 +164,5 @@ if safe_path "$sel"; then
   esac
 fi
 
-cd "$sel"
-# A deliberately-chosen worktree may still be clean, and tuicr exits 1 with
-# "No changes to review". That is the honest answer, not a script failure — `||
-# true` keeps tmux from adding a `returned 1` banner on top of tuicr's message.
-#
-# NOT `exec tuicr -w || true`: exec replaces this shell, so the `|| true` would
-# never run and tuicr's exit 1 would become the script's exit status — exactly
-# the banner we are trying to avoid. Run it as a child instead.
-tuicr -w || true
+run_review "$sel" ||
+  tmux display-message "prefix+e: no changes and no unpushed commits in $(basename "$sel")"
