@@ -32,14 +32,9 @@ if [ -z "$TMPDIR" ]; then
 fi
 
 # --- Tab titles of Claude Code in Rex ----------------------------------------
-# Rex shows the terminal title on the tab, also after you rename the tab. Thus
-# in a Rex pane, Claude Code does not write its title to the terminal. The
-# hook ~/.claude/hooks/rex-tab-title.sh names the tab, and it keeps a name
-# that you gave. tmux shows the title in the pane border, so tmux keeps it.
-# Rex sets REX_BLOCK in each pane. Old versions of Rex set REX_SESSION.
-if [ -n "$REX_BLOCK$REX_SESSION" ] && [ -z "$TMUX" ]; then
-    export CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1
-fi
+# Do not set CLAUDE_CODE_DISABLE_TERMINAL_TITLE. It also stops the program
+# status (OSC 7501) of Claude Code. Rex then shows no working or waiting
+# state on the tab. Thus Claude Code can replace a tab name that you gave.
 
 # --- PATH-dependency vars -------------------------------------------------
 export XDG_CONFIG_HOME="$HOME/.config"
