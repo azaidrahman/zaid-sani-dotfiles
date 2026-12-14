@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Claude Code hook: give the Rex tab the title of the conversation.
 #
-# Claude Code can write its conversation title to the terminal title. Rex
-# shows that title on the tab, also after you rename the tab. Thus in a Rex
-# pane, ~/.zshenv turns the terminal title off
-# (CLAUDE_CODE_DISABLE_TERMINAL_TITLE), and this hook sets the label of the
-# tab instead.
+# Claude Code writes its conversation title to the terminal title. Rex shows
+# that title on the tab, also after you rename the tab. If Claude Code does
+# not write the title, this hook sets the label of the tab. ~/.zshenv does
+# not turn the title off, because CLAUDE_CODE_DISABLE_TERMINAL_TITLE also
+# stops the program status that Rex shows.
 #
 # The hook changes the label only when one of these conditions is true:
 #
