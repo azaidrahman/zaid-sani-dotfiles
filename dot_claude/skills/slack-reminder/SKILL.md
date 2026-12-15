@@ -1,12 +1,19 @@
 ---
 name: slack-reminder
-description: Use when the user asks for a Slack reminder about leftovers, follow-ups or open items, for example "set a reminder on slack to check the leftovers at 9am", "remind me on slack tomorrow about this", "put the open items in a slack reminder". Writes one numbered line for each item in the format "Name - DO WHAT - PIC - DUE" and schedules it as a Slack message to the user at the time that they gave.
+description: Use when the user asks for a Slack reminder about leftovers, follow-ups or open items, for example "set a reminder on slack to check the leftovers at 9am", "remind me on slack tomorrow about this", "put the open items in a slack reminder". Writes one numbered line for each item in the format "Name - DO WHAT - PIC - DUE", schedules it as a Slack message to the user at the time that they gave, and adds one Slack to-do for each line.
 ---
 
 # Slack reminder
 
-The user wants a short list that they can read at a glance. Do not put all
-the items in one long line or in one to-do title.
+The user wants a short list that they can read at a glance. Each reminder
+has two parts:
+
+- A scheduled Slack message to the user, with the full list. Slackbot sends
+  it at the reminder time, so the user gets a notification.
+- One Slack to-do for each line, so the user can tick off each item.
+
+Do both every time. Do not put all the items in one long line or in one
+to-do title.
 
 ## The format
 
@@ -47,9 +54,20 @@ Reminder: Trudax GTI-1044 leftovers
    in its description ("Current logged in user's Slack user_id").
 4. Schedule the message with `slack_schedule_message`. Use the user ID as
    `channel_id`, so that Slackbot sends the message to the user at that time.
-5. Show the list and the time to the user. Tell them that they can change or
+5. Add one to-do for each line with `slack_create_todo`:
+   - `title`: the line, with its number. Example:
+     `1. PR #872 - Review and merge the non-prd LB PR - Zaid - 16 Dec 9:00am`.
+   - `date_due`: the reminder time, as a local datetime
+     (`2026-12-16 09:00:00`). Use the reminder time also for a line that
+     has an event or `TBD` as its due. The real due stays in the title.
+   Send the calls in parallel. Read back the `Due` value of each result.
+6. Show the list and the time to the user. Tell them that they can change or
    delete a scheduled message only in Slack, at "Drafts and sent". The API
-   cannot change it.
+   cannot change it or delete it. To-dos can change with `slack_update_todo`.
+
+If the user cleared an old reminder and asks for it again, do steps 4 and 5
+again. If the old to-dos are still open, mark them `completed` with
+`slack_update_todo` first, so that each item has only one to-do.
 
 A message to the user is not a message to another person, so you do not need
 a draft first. If the user wants the reminder in a channel or for another
@@ -57,7 +75,7 @@ person, make a draft (`slack_send_message_draft`) and wait for their go.
 
 ## Do not
 
-- Do not use `slack_create_todo` for a list. A to-do title is one line, so
-  the items run together. Use a to-do only if the user asks for a to-do.
+- Do not put the full list in one to-do. A to-do title is one line, so the
+  items run together. Make one to-do for each line.
 - Do not invent a PIC or a due time to fill a field. Write `TBD`.
 - Do not write the reasons for an item. The line must fit on one row.
