@@ -4,13 +4,18 @@
 # Some work sites let in the Cato VPN only. onyx has the Cato client. aqua
 # does not.
 #
-# The script does these steps:
-#   1. It opens an SSH SOCKS tunnel to onyx, if the tunnel is not open.
+# Run the script in a terminal. It stays in the foreground while it is on:
+#   1. It opens an SSH SOCKS tunnel to onyx.
 #   2. It makes a PAC rule. The rule sends only the hosts that you give through
 #      the tunnel. All other traffic goes direct, also the Google sign-in.
-#   3. It starts Vivaldi with the PAC rule. Vivaldi reads the proxy flag only
-#      when it starts. If Vivaldi runs, the script quits it first. Vivaldi
-#      opens the same tabs again at the next start.
+#   3. It starts Vivaldi again with the PAC rule. Vivaldi reads the proxy flag
+#      only when it starts, so the script quits Vivaldi first. Vivaldi opens
+#      the same tabs again at the next start.
+#   4. It shows a status line that pulses. If the tunnel stops, the script
+#      opens it again.
+#
+# Press Ctrl-C to turn it off. The script closes the tunnel and starts Vivaldi
+# again without the rule.
 #
 # Vivaldi keeps its normal profile, so the Google session stays. A new profile
 # must sign in to Google through Microsoft SSO, and that can fail.
@@ -22,8 +27,7 @@
 #   CATO_JUMP_HOST  the SSH host with Cato (default: onyx)
 #   CATO_SOCKS_PORT the local SOCKS port (default: 1080)
 #
-# To check: open vivaldi://net-internals/#proxy. To stop the tunnel:
-#   pkill -f "ssh -f -N -D 127.0.0.1:1080"
+# To check the rule in Vivaldi: open vivaldi://net-internals/#proxy.
 set -euo pipefail
 
 JUMP_HOST="${CATO_JUMP_HOST:-onyx}"
@@ -48,11 +52,63 @@ if ((${#HOSTS[@]} == 0)); then
   exit 1
 fi
 
-# 1. The tunnel. ExitOnForwardFailure stops ssh if the port is not free.
-if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
-  ssh -f -N -D "127.0.0.1:$PORT" \
-    -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-    "$JUMP_HOST"
+port_open() { nc -z 127.0.0.1 "$PORT" 2>/dev/null; }
+
+if port_open; then
+  echo "vivaldi-cato: port $PORT is in use. Is vivaldi-cato on in another terminal?" >&2
+  exit 1
+fi
+
+SSH_PID=""
+start_tunnel() {
+  ssh -N -D "127.0.0.1:$PORT" \
+    -o BatchMode=yes -o ExitOnForwardFailure=yes \
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    "$JUMP_HOST" </dev/null &
+  SSH_PID=$!
+  for _ in $(seq 1 100); do
+    port_open && return 0
+    kill -0 "$SSH_PID" 2>/dev/null || return 1
+    sleep 0.1
+  done
+  return 1
+}
+
+# Quit Vivaldi, then open it with the arguments that you give.
+restart_vivaldi() {
+  if pgrep -xq Vivaldi; then
+    osascript -e 'quit app "Vivaldi"'
+    for _ in $(seq 1 100); do
+      pgrep -xq Vivaldi || break
+      sleep 0.1
+    done
+    if pgrep -xq Vivaldi; then
+      echo "vivaldi-cato: Vivaldi did not quit. Quit it, then try again." >&2
+      return 1
+    fi
+  fi
+  open -a Vivaldi "$@"
+}
+
+STOPPING=0
+stop() {
+  ((STOPPING)) && return
+  STOPPING=1
+  printf '\r\033[K'
+  if [[ -n "$SSH_PID" ]]; then
+    kill "$SSH_PID" 2>/dev/null || true
+    wait "$SSH_PID" 2>/dev/null || true
+  fi
+  echo "vivaldi-cato: off. The tunnel is closed. Vivaldi starts again without the rule."
+  restart_vivaldi || true
+}
+trap stop EXIT
+trap 'exit 130' INT TERM HUP
+
+# 1. The tunnel.
+if ! start_tunnel; then
+  echo "vivaldi-cato: the tunnel to $JUMP_HOST did not open." >&2
+  exit 1
 fi
 
 # 2. The PAC rule, as a data: URL.
@@ -63,17 +119,22 @@ done
 pac="function FindProxyForURL(url, host) { if ($cond) return \"SOCKS5 127.0.0.1:$PORT\"; return \"DIRECT\"; }"
 pac_url="data:application/x-javascript-config;base64,$(printf %s "$pac" | base64 | tr -d '\n')"
 
-# 3. Start Vivaldi again with the rule.
-if pgrep -xq Vivaldi; then
-  osascript -e 'quit app "Vivaldi"'
-  for _ in $(seq 1 100); do
-    pgrep -xq Vivaldi || break
-    sleep 0.1
-  done
-  if pgrep -xq Vivaldi; then
-    echo "vivaldi-cato: Vivaldi did not quit. Quit it, then run this script again." >&2
-    exit 1
+# 3. Vivaldi with the rule.
+restart_vivaldi --args --proxy-pac-url="$pac_url"
+
+# 4. The status line. It pulses while the tunnel is open.
+frames=("\033[1;32m●\033[0m" "\033[32m•\033[0m" "\033[2;32m·\033[0m" "\033[32m•\033[0m")
+i=0
+while true; do
+  if ! kill -0 "$SSH_PID" 2>/dev/null; then
+    printf '\r\033[K\033[33m○\033[0m vivaldi-cato: the tunnel stopped. Opening it again...'
+    if ! start_tunnel; then
+      sleep 3
+      continue
+    fi
   fi
-fi
-open -a Vivaldi --args --proxy-pac-url="$pac_url"
-echo "vivaldi-cato: Vivaldi sends ${HOSTS[*]} through $JUMP_HOST (SOCKS port $PORT)"
+  printf '\r\033[K%b vivaldi-cato on: %s through %s. Press Ctrl-C to turn it off.' \
+    "${frames[i % ${#frames[@]}]}" "${HOSTS[*]}" "$JUMP_HOST"
+  i=$((i + 1))
+  sleep 0.4
+done
