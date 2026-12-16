@@ -26,6 +26,9 @@
 // The goku script in chezmoi makes the "Game" and "WoW" profiles, from the
 // device settings of the main profile.
 //
+// When the agent selects a game profile, it also sets Caps Lock to off. See
+// `capsLockOff`.
+//
 // Some games also get a monitor to themselves. When World of Warcraft starts,
 // the agent waits for its window. It then moves each other window on the
 // workspace of the game to the workspace that shows on the other monitor. That
@@ -54,6 +57,8 @@ import AppKit
 import AVFoundation
 import Darwin
 import Foundation
+import IOKit
+import IOKit.hidsystem
 import ServiceManagement
 
 // Karabiner-Elements 17 moved the CLI into the app bundle. Use the first path
@@ -175,6 +180,26 @@ private func select(_ profile: String) {
     log("profile -> \(profile)")
     DistributedNotificationCenter.default().postNotificationName(
         changedNotification, object: nil, userInfo: nil, deliverImmediately: true)
+}
+
+// Set Caps Lock to off. In the WoW profile, the Caps key sends Ctrl+Shift, so
+// in the game you cannot turn Caps Lock off. If Caps Lock is on, WoW records
+// CAPSLOCK in place of the bind that you push. On 2026-12-16, the Caps Lock
+// flag of the legacy HID system stayed on while each keyboard showed off, and
+// this call cleared it.
+private func capsLockOff() {
+    let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+    guard service != 0 else { log("caps lock: no IOHIDSystem service"); return }
+    defer { IOObjectRelease(service) }
+    var connect: io_connect_t = 0
+    var result = IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect)
+    guard result == KERN_SUCCESS else { log("caps lock: could not open IOHIDSystem (\(result))"); return }
+    defer { IOServiceClose(connect) }
+    var on = false
+    result = IOHIDGetModifierLockState(connect, Int32(kIOHIDCapsLockState), &on)
+    guard result == KERN_SUCCESS, on else { return }
+    result = IOHIDSetModifierLockState(connect, Int32(kIOHIDCapsLockState), false)
+    log(result == KERN_SUCCESS ? "caps lock: was on, set to off" : "caps lock: could not set it to off (\(result))")
 }
 
 private func isGame(_ app: NSRunningApplication?) -> Bool {
@@ -331,6 +356,7 @@ private final class Watcher {
             // the first game.
             if !gameProfiles.contains(current) { previous = current }
             select(target)
+            capsLockOff()
         } else {
             if gameProfiles.contains(current) {
                 log("not a game in front: \(app?.bundleIdentifier ?? "?")")
