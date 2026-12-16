@@ -21,6 +21,8 @@
 # must sign in to Google through Microsoft SSO, and that can fail.
 #
 # Usage: vivaldi-cato [host ...]
+#        vivaldi-cato --off    close the tunnel, also one from an older version
+#   If an old tunnel holds the port, the script asks to close it.
 #   With no host, the script reads the hosts from ~/.config/vivaldi-cato/hosts,
 #   one host on each line. chezmoi does not manage that file, so the work
 #   hostnames stay out of this repository.
@@ -33,6 +35,90 @@ set -euo pipefail
 JUMP_HOST="${CATO_JUMP_HOST:-onyx}"
 PORT="${CATO_SOCKS_PORT:-1080}"
 HOSTS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/vivaldi-cato/hosts"
+
+OFF=0
+if [[ "${1:-}" == "--off" ]]; then
+  OFF=1
+  shift
+fi
+
+port_open() { nc -z 127.0.0.1 "$PORT" 2>/dev/null; }
+
+# Quit Vivaldi, then open it with the arguments that you give.
+restart_vivaldi() {
+  if pgrep -xq Vivaldi; then
+    osascript -e 'quit app "Vivaldi"'
+    for _ in $(seq 1 100); do
+      pgrep -xq Vivaldi || break
+      sleep 0.1
+    done
+    if pgrep -xq Vivaldi; then
+      echo "vivaldi-cato: Vivaldi did not quit. Quit it, then try again." >&2
+      return 1
+    fi
+  fi
+  open -a Vivaldi "$@"
+}
+
+# Print the PID of the ssh tunnel that holds the port: from another
+# vivaldi-cato, from an older version (ssh -f), or from "ssh -D" by hand.
+# Fail if the port is free or if another program holds it.
+old_tunnel_pid() {
+  local pid cmd
+  pid=$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1)
+  [[ -n "$pid" ]] || return 1
+  cmd=$(ps -o command= -p "$pid")
+  case "$cmd" in
+    ssh\ *-D\ "$PORT"\ * | ssh\ *-D\ "127.0.0.1:$PORT"\ * | */ssh\ *-D\ "$PORT"\ * | */ssh\ *-D\ "127.0.0.1:$PORT"\ *)
+      echo "$pid"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# Close the old tunnel. If another vivaldi-cato owns it, stop that script: it
+# closes its tunnel and starts Vivaldi again without the rule. Otherwise kill
+# the ssh process. CLOSED_SCRIPT tells which of the two happened.
+CLOSED_SCRIPT=0
+close_old() {
+  local pid ppid pcmd
+  pid=$(old_tunnel_pid) || return 1
+  ppid=$(ps -o ppid= -p "$pid" | tr -d ' ')
+  pcmd=$(ps -o command= -p "$ppid" 2>/dev/null || true)
+  if [[ "$pcmd" == *vivaldi-cato* ]]; then
+    CLOSED_SCRIPT=1
+    kill -TERM "$ppid" 2>/dev/null || true
+    for _ in $(seq 1 150); do
+      kill -0 "$ppid" 2>/dev/null || break
+      sleep 0.1
+    done
+  else
+    kill "$pid" 2>/dev/null || true
+  fi
+  for _ in $(seq 1 50); do
+    port_open || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# vivaldi-cato --off: close the tunnel, and start Vivaldi without the rule.
+if ((OFF)); then
+  if ! old_tunnel_pid >/dev/null; then
+    echo "vivaldi-cato: no tunnel holds port $PORT. It is already off."
+    exit 0
+  fi
+  if ! close_old; then
+    echo "vivaldi-cato: the old tunnel did not close." >&2
+    exit 1
+  fi
+  if ((!CLOSED_SCRIPT)); then
+    restart_vivaldi || true
+  fi
+  echo "vivaldi-cato: off. The tunnel is closed. Vivaldi starts again without the rule."
+  exit 0
+fi
+
 if (($#)); then
   HOSTS=("$@")
 elif [[ -f "$HOSTS_FILE" ]]; then
@@ -52,42 +138,50 @@ if ((${#HOSTS[@]} == 0)); then
   exit 1
 fi
 
-port_open() { nc -z 127.0.0.1 "$PORT" 2>/dev/null; }
-
+# An old tunnel holds the port. Ask to close it. Without a terminal, stop.
 if port_open; then
-  echo "vivaldi-cato: port $PORT is in use. Is vivaldi-cato on in another terminal?" >&2
-  exit 1
+  if ! old_tunnel_pid >/dev/null; then
+    echo "vivaldi-cato: another program holds port $PORT. Set CATO_SOCKS_PORT to a free port." >&2
+    exit 1
+  fi
+  if [[ ! -t 0 ]]; then
+    echo "vivaldi-cato: an old tunnel holds port $PORT. Run vivaldi-cato --off first." >&2
+    exit 1
+  fi
+  read -r -p "vivaldi-cato: an old tunnel holds port $PORT. Close it and start again? [y/N] " answer
+  if [[ "$answer" != [yY]* ]]; then
+    exit 1
+  fi
+  if ! close_old; then
+    echo "vivaldi-cato: the old tunnel did not close." >&2
+    exit 1
+  fi
 fi
+
+# True if our ssh process holds the port. Another process on the port could
+# see the hostnames that Vivaldi sends to it.
+port_is_ours() {
+  lsof -nP -a -p "$SSH_PID" -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1
+}
 
 SSH_PID=""
 start_tunnel() {
+  if port_open; then
+    echo "vivaldi-cato: another process holds port $PORT. The tunnel stays closed." >&2
+    return 1
+  fi
   ssh -N -D "127.0.0.1:$PORT" \
     -o BatchMode=yes -o ExitOnForwardFailure=yes \
     -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
     "$JUMP_HOST" </dev/null &
   SSH_PID=$!
   for _ in $(seq 1 100); do
-    port_open && return 0
     kill -0 "$SSH_PID" 2>/dev/null || return 1
+    port_is_ours && return 0
     sleep 0.1
   done
+  kill "$SSH_PID" 2>/dev/null || true
   return 1
-}
-
-# Quit Vivaldi, then open it with the arguments that you give.
-restart_vivaldi() {
-  if pgrep -xq Vivaldi; then
-    osascript -e 'quit app "Vivaldi"'
-    for _ in $(seq 1 100); do
-      pgrep -xq Vivaldi || break
-      sleep 0.1
-    done
-    if pgrep -xq Vivaldi; then
-      echo "vivaldi-cato: Vivaldi did not quit. Quit it, then try again." >&2
-      return 1
-    fi
-  fi
-  open -a Vivaldi "$@"
 }
 
 STOPPING=0
@@ -122,15 +216,25 @@ pac_url="data:application/x-javascript-config;base64,$(printf %s "$pac" | base64
 # 3. Vivaldi with the rule.
 restart_vivaldi --args --proxy-pac-url="$pac_url"
 
-# 4. The status line. It pulses while the tunnel is open.
+# 4. The status line. It pulses while the tunnel is open. If the tunnel stops,
+# the script tries to open it again 5 times. Then it turns off.
 frames=("\033[1;32m●\033[0m" "\033[32m•\033[0m" "\033[2;32m·\033[0m" "\033[32m•\033[0m")
 i=0
 while true; do
   if ! kill -0 "$SSH_PID" 2>/dev/null; then
-    printf '\r\033[K\033[33m○\033[0m vivaldi-cato: the tunnel stopped. Opening it again...'
-    if ! start_tunnel; then
+    reopened=0
+    for attempt in 1 2 3 4 5; do
+      printf '\r\033[K\033[33m○\033[0m vivaldi-cato: the tunnel stopped. Opening it again (%d/5)...' "$attempt"
+      if start_tunnel; then
+        reopened=1
+        break
+      fi
       sleep 3
-      continue
+    done
+    if ((!reopened)); then
+      printf '\r\033[K'
+      echo "vivaldi-cato: the tunnel did not open again." >&2
+      exit 1
     fi
   fi
   printf '\r\033[K%b vivaldi-cato on: %s through %s. Press Ctrl-C to turn it off.' \
