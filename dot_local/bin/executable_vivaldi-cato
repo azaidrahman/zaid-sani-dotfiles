@@ -1,0 +1,79 @@
+#!/bin/bash
+# vivaldi-cato: open Vivaldi so that Cato-only sites go out through onyx.
+#
+# Some work sites let in the Cato VPN only. onyx has the Cato client. aqua
+# does not.
+#
+# The script does these steps:
+#   1. It opens an SSH SOCKS tunnel to onyx, if the tunnel is not open.
+#   2. It makes a PAC rule. The rule sends only the hosts that you give through
+#      the tunnel. All other traffic goes direct, also the Google sign-in.
+#   3. It starts Vivaldi with the PAC rule. Vivaldi reads the proxy flag only
+#      when it starts. If Vivaldi runs, the script quits it first. Vivaldi
+#      opens the same tabs again at the next start.
+#
+# Vivaldi keeps its normal profile, so the Google session stays. A new profile
+# must sign in to Google through Microsoft SSO, and that can fail.
+#
+# Usage: vivaldi-cato [host ...]
+#   With no host, the script reads the hosts from ~/.config/vivaldi-cato/hosts,
+#   one host on each line. chezmoi does not manage that file, so the work
+#   hostnames stay out of this repository.
+#   CATO_JUMP_HOST  the SSH host with Cato (default: onyx)
+#   CATO_SOCKS_PORT the local SOCKS port (default: 1080)
+#
+# To check: open vivaldi://net-internals/#proxy. To stop the tunnel:
+#   pkill -f "ssh -f -N -D 127.0.0.1:1080"
+set -euo pipefail
+
+JUMP_HOST="${CATO_JUMP_HOST:-onyx}"
+PORT="${CATO_SOCKS_PORT:-1080}"
+HOSTS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/vivaldi-cato/hosts"
+if (($#)); then
+  HOSTS=("$@")
+elif [[ -f "$HOSTS_FILE" ]]; then
+  HOSTS=()
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    line="${line//[[:space:]]/}"
+    if [[ -n "$line" ]]; then
+      HOSTS+=("$line")
+    fi
+  done <"$HOSTS_FILE"
+else
+  HOSTS=()
+fi
+if ((${#HOSTS[@]} == 0)); then
+  echo "vivaldi-cato: give a host, or put the hosts in $HOSTS_FILE" >&2
+  exit 1
+fi
+
+# 1. The tunnel. ExitOnForwardFailure stops ssh if the port is not free.
+if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
+  ssh -f -N -D "127.0.0.1:$PORT" \
+    -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+    "$JUMP_HOST"
+fi
+
+# 2. The PAC rule, as a data: URL.
+cond=""
+for h in "${HOSTS[@]}"; do
+  cond+="${cond:+ || }host == \"$h\""
+done
+pac="function FindProxyForURL(url, host) { if ($cond) return \"SOCKS5 127.0.0.1:$PORT\"; return \"DIRECT\"; }"
+pac_url="data:application/x-javascript-config;base64,$(printf %s "$pac" | base64 | tr -d '\n')"
+
+# 3. Start Vivaldi again with the rule.
+if pgrep -xq Vivaldi; then
+  osascript -e 'quit app "Vivaldi"'
+  for _ in $(seq 1 100); do
+    pgrep -xq Vivaldi || break
+    sleep 0.1
+  done
+  if pgrep -xq Vivaldi; then
+    echo "vivaldi-cato: Vivaldi did not quit. Quit it, then run this script again." >&2
+    exit 1
+  fi
+fi
+open -a Vivaldi --args --proxy-pac-url="$pac_url"
+echo "vivaldi-cato: Vivaldi sends ${HOSTS[*]} through $JUMP_HOST (SOCKS port $PORT)"
