@@ -514,3 +514,8 @@ files = ["dot_local/bin/executable_gcp-roles-schema"]
 name = "ssh-agent-seed"
 about = "Load the SSH keys of this Mac from 1Password into the SSH agent"
 files = ["dot_local/bin/executable_ssh-agent-seed.tmpl"]
+
+[[member]]
+name = "cato-access"
+about = "Open Cato-only sites in Chrome through an SSH tunnel to onyx"
+files = ["dot_local/bin/executable_,cato-access"]

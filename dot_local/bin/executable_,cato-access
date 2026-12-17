@@ -1,5 +1,5 @@
 #!/bin/bash
-# vivaldi-cato: open Vivaldi so that Cato-only sites go out through onyx.
+# ,cato-access: open Chrome so that Cato-only sites go out through onyx.
 #
 # Some work sites let in the Cato VPN only. onyx has the Cato client. aqua
 # does not.
@@ -8,33 +8,33 @@
 #   1. It opens an SSH SOCKS tunnel to onyx.
 #   2. It makes a PAC rule. The rule sends only the hosts that you give through
 #      the tunnel. All other traffic goes direct, also the Google sign-in.
-#   3. It starts Vivaldi again with the PAC rule. Vivaldi reads the proxy flag
-#      only when it starts, so the script quits Vivaldi first. Vivaldi opens
-#      the same tabs again at the next start.
+#   3. It starts Chrome again with the PAC rule. Chrome reads the proxy flag
+#      only when it starts, so the script quits Chrome first. The script
+#      starts Chrome with --restore-last-session, so the same tabs open again.
 #   4. It shows a status line that pulses. If the tunnel stops, the script
 #      opens it again.
 #
-# Press Ctrl-C to turn it off. The script closes the tunnel and starts Vivaldi
+# Press Ctrl-C to turn it off. The script closes the tunnel and starts Chrome
 # again without the rule.
 #
-# Vivaldi keeps its normal profile, so the Google session stays. A new profile
+# Chrome keeps its normal profile, so the Google session stays. A new profile
 # must sign in to Google through Microsoft SSO, and that can fail.
 #
-# Usage: vivaldi-cato [host ...]
-#        vivaldi-cato --off    close the tunnel, also one from an older version
+# Usage: ,cato-access [host ...]
+#        ,cato-access --off    close the tunnel, also one from an older version
 #   If an old tunnel holds the port, the script asks to close it.
-#   With no host, the script reads the hosts from ~/.config/vivaldi-cato/hosts,
+#   With no host, the script reads the hosts from ~/.config/cato-access/hosts,
 #   one host on each line. chezmoi does not manage that file, so the work
 #   hostnames stay out of this repository.
 #   CATO_JUMP_HOST  the SSH host with Cato (default: onyx)
 #   CATO_SOCKS_PORT the local SOCKS port (default: 1080)
 #
-# To check the rule in Vivaldi: open vivaldi://net-internals/#proxy.
+# To check the rule in Chrome: open chrome://net-internals/#proxy.
 set -euo pipefail
 
 JUMP_HOST="${CATO_JUMP_HOST:-onyx}"
 PORT="${CATO_SOCKS_PORT:-1080}"
-HOSTS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/vivaldi-cato/hosts"
+HOSTS_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/cato-access/hosts"
 
 OFF=0
 if [[ "${1:-}" == "--off" ]]; then
@@ -44,24 +44,24 @@ fi
 
 port_open() { nc -z 127.0.0.1 "$PORT" 2>/dev/null; }
 
-# Quit Vivaldi, then open it with the arguments that you give.
-restart_vivaldi() {
-  if pgrep -xq Vivaldi; then
-    osascript -e 'quit app "Vivaldi"'
+# Quit Chrome, then open it with the same tabs and the flags that you give.
+restart_chrome() {
+  if pgrep -xq "Google Chrome"; then
+    osascript -e 'quit app "Google Chrome"'
     for _ in $(seq 1 100); do
-      pgrep -xq Vivaldi || break
+      pgrep -xq "Google Chrome" || break
       sleep 0.1
     done
-    if pgrep -xq Vivaldi; then
-      echo "vivaldi-cato: Vivaldi did not quit. Quit it, then try again." >&2
+    if pgrep -xq "Google Chrome"; then
+      echo ",cato-access: Chrome did not quit. Quit it, then try again." >&2
       return 1
     fi
   fi
-  open -a Vivaldi "$@"
+  open -a "Google Chrome" --args --restore-last-session "$@"
 }
 
 # Print the PID of the ssh tunnel that holds the port: from another
-# vivaldi-cato, from an older version (ssh -f), or from "ssh -D" by hand.
+# ,cato-access, from an older version (ssh -f), or from "ssh -D" by hand.
 # Fail if the port is free or if another program holds it.
 old_tunnel_pid() {
   local pid cmd
@@ -76,8 +76,8 @@ old_tunnel_pid() {
   esac
 }
 
-# Close the old tunnel. If another vivaldi-cato owns it, stop that script: it
-# closes its tunnel and starts Vivaldi again without the rule. Otherwise kill
+# Close the old tunnel. If another ,cato-access owns it, stop that script: it
+# closes its tunnel and starts Chrome again without the rule. Otherwise kill
 # the ssh process. CLOSED_SCRIPT tells which of the two happened.
 CLOSED_SCRIPT=0
 close_old() {
@@ -85,7 +85,7 @@ close_old() {
   pid=$(old_tunnel_pid) || return 1
   ppid=$(ps -o ppid= -p "$pid" | tr -d ' ')
   pcmd=$(ps -o command= -p "$ppid" 2>/dev/null || true)
-  if [[ "$pcmd" == *vivaldi-cato* ]]; then
+  if [[ "$pcmd" == *,cato-access* ]]; then
     CLOSED_SCRIPT=1
     kill -TERM "$ppid" 2>/dev/null || true
     for _ in $(seq 1 150); do
@@ -102,20 +102,20 @@ close_old() {
   return 1
 }
 
-# vivaldi-cato --off: close the tunnel, and start Vivaldi without the rule.
+# ,cato-access --off: close the tunnel, and start Chrome without the rule.
 if ((OFF)); then
   if ! old_tunnel_pid >/dev/null; then
-    echo "vivaldi-cato: no tunnel holds port $PORT. It is already off."
+    echo ",cato-access: no tunnel holds port $PORT. It is already off."
     exit 0
   fi
   if ! close_old; then
-    echo "vivaldi-cato: the old tunnel did not close." >&2
+    echo ",cato-access: the old tunnel did not close." >&2
     exit 1
   fi
   if ((!CLOSED_SCRIPT)); then
-    restart_vivaldi || true
+    restart_chrome || true
   fi
-  echo "vivaldi-cato: off. The tunnel is closed. Vivaldi starts again without the rule."
+  echo ",cato-access: off. The tunnel is closed. Chrome starts again without the rule."
   exit 0
 fi
 
@@ -134,32 +134,32 @@ else
   HOSTS=()
 fi
 if ((${#HOSTS[@]} == 0)); then
-  echo "vivaldi-cato: give a host, or put the hosts in $HOSTS_FILE" >&2
+  echo ",cato-access: give a host, or put the hosts in $HOSTS_FILE" >&2
   exit 1
 fi
 
 # An old tunnel holds the port. Ask to close it. Without a terminal, stop.
 if port_open; then
   if ! old_tunnel_pid >/dev/null; then
-    echo "vivaldi-cato: another program holds port $PORT. Set CATO_SOCKS_PORT to a free port." >&2
+    echo ",cato-access: another program holds port $PORT. Set CATO_SOCKS_PORT to a free port." >&2
     exit 1
   fi
   if [[ ! -t 0 ]]; then
-    echo "vivaldi-cato: an old tunnel holds port $PORT. Run vivaldi-cato --off first." >&2
+    echo ",cato-access: an old tunnel holds port $PORT. Run ,cato-access --off first." >&2
     exit 1
   fi
-  read -r -p "vivaldi-cato: an old tunnel holds port $PORT. Close it and start again? [y/N] " answer
+  read -r -p ",cato-access: an old tunnel holds port $PORT. Close it and start again? [y/N] " answer
   if [[ "$answer" != [yY]* ]]; then
     exit 1
   fi
   if ! close_old; then
-    echo "vivaldi-cato: the old tunnel did not close." >&2
+    echo ",cato-access: the old tunnel did not close." >&2
     exit 1
   fi
 fi
 
 # True if our ssh process holds the port. Another process on the port could
-# see the hostnames that Vivaldi sends to it.
+# see the hostnames that Chrome sends to it.
 port_is_ours() {
   lsof -nP -a -p "$SSH_PID" -iTCP:"$PORT" -sTCP:LISTEN -t >/dev/null 2>&1
 }
@@ -167,7 +167,7 @@ port_is_ours() {
 SSH_PID=""
 start_tunnel() {
   if port_open; then
-    echo "vivaldi-cato: another process holds port $PORT. The tunnel stays closed." >&2
+    echo ",cato-access: another process holds port $PORT. The tunnel stays closed." >&2
     return 1
   fi
   ssh -N -D "127.0.0.1:$PORT" \
@@ -193,15 +193,15 @@ stop() {
     kill "$SSH_PID" 2>/dev/null || true
     wait "$SSH_PID" 2>/dev/null || true
   fi
-  echo "vivaldi-cato: off. The tunnel is closed. Vivaldi starts again without the rule."
-  restart_vivaldi || true
+  echo ",cato-access: off. The tunnel is closed. Chrome starts again without the rule."
+  restart_chrome || true
 }
 trap stop EXIT
 trap 'exit 130' INT TERM HUP
 
 # 1. The tunnel.
 if ! start_tunnel; then
-  echo "vivaldi-cato: the tunnel to $JUMP_HOST did not open." >&2
+  echo ",cato-access: the tunnel to $JUMP_HOST did not open." >&2
   exit 1
 fi
 
@@ -213,8 +213,8 @@ done
 pac="function FindProxyForURL(url, host) { if ($cond) return \"SOCKS5 127.0.0.1:$PORT\"; return \"DIRECT\"; }"
 pac_url="data:application/x-javascript-config;base64,$(printf %s "$pac" | base64 | tr -d '\n')"
 
-# 3. Vivaldi with the rule.
-restart_vivaldi --args --proxy-pac-url="$pac_url"
+# 3. Chrome with the rule.
+restart_chrome --proxy-pac-url="$pac_url"
 
 # 4. The status line. It pulses while the tunnel is open. If the tunnel stops,
 # the script tries to open it again 5 times. Then it turns off.
@@ -224,7 +224,7 @@ while true; do
   if ! kill -0 "$SSH_PID" 2>/dev/null; then
     reopened=0
     for attempt in 1 2 3 4 5; do
-      printf '\r\033[K\033[33m○\033[0m vivaldi-cato: the tunnel stopped. Opening it again (%d/5)...' "$attempt"
+      printf '\r\033[K\033[33m○\033[0m ,cato-access: the tunnel stopped. Opening it again (%d/5)...' "$attempt"
       if start_tunnel; then
         reopened=1
         break
@@ -233,11 +233,11 @@ while true; do
     done
     if ((!reopened)); then
       printf '\r\033[K'
-      echo "vivaldi-cato: the tunnel did not open again." >&2
+      echo ",cato-access: the tunnel did not open again." >&2
       exit 1
     fi
   fi
-  printf '\r\033[K%b vivaldi-cato on: %s through %s. Press Ctrl-C to turn it off.' \
+  printf '\r\033[K%b ,cato-access on: %s through %s. Press Ctrl-C to turn it off.' \
     "${frames[i % ${#frames[@]}]}" "${HOSTS[*]}" "$JUMP_HOST"
   i=$((i + 1))
   sleep 0.4
