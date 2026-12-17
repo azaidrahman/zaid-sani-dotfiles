@@ -147,3 +147,7 @@ Library/LaunchAgents/com.zaid.aerospace-monitor-watch.plist
 
 # vivaldi-cato is now ,cato-access, and it uses Chrome.
 .local/bin/vivaldi-cato
+
+# The op wrapper could not work: an op call over SSH cannot reach the
+# 1Password app. Use `op-sa unlock --on <peer>` instead.
+.local/shims/op

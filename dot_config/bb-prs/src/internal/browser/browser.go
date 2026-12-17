@@ -1,6 +1,5 @@
 // Package browser opens a pull request URL in the browser of the Mac where
 // the user sits. That Mac is this Mac or its peer, reached over Tailscale SSH.
-// The method is the same as in the op wrapper (dot_local/shims/executable_op).
 package browser
 
 import (

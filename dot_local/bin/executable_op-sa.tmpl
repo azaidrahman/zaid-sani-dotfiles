@@ -11,13 +11,22 @@
 #
 #   op-sa unlock [--for 12h]   Get the tokens from 1Password (one approval),
 #                              and open the window. The maximum is 12 hours.
+#   op-sa unlock --on <peer>   Approve on this Mac, and open the window on the
+#                              peer (aqua or onyx). Use it when an agent on
+#                              the peer needs the window and you sit here.
 #   op-sa lock                 Close the window now.
 #   op-sa status               Show if the window is open, and until when.
 #   op-sa ttl                  Print the seconds that are left, for scripts.
 #
-# The window is on this Mac only. The helper op-sa-window keeps the tokens in
+# Each Mac has its own window. The helper op-sa-window keeps the tokens in
 # memory, and deletes them when the window closes. For more information, see
 # ~/.config/op-sa-window/src/op-sa-window.swift.
+#
+# Approve on the Mac where you sit. The 1Password app shows its prompt only to
+# a process in your desktop session. A command that comes in over SSH is not
+# in that session, so `op` over SSH cannot reach the app. Thus `--on` gets the
+# tokens here, and sends them to the helper on the peer over SSH. The tokens
+# go through stdin, never in the arguments.
 #
 # op-sa finds the vault in the arguments. It uses the vault of the first
 # op:// reference, or the value of --vault. Then it uses the token for that
@@ -35,6 +44,10 @@
 # ~/.config/git/README.md). Do not call op-sa in a loop.
 
 set -u
+# Never trace this script. A trace (`sh -x op-sa`, or SHELLOPTS=xtrace in the
+# environment) prints each token in clear text, for example into the
+# transcript of an agent.
+set +x
 
 helper=$HOME/.config/op-sa-window/bin/op-sa-window
 token_item='op-sa window'
@@ -45,12 +58,13 @@ here=$(scutil --get LocalHostName 2>/dev/null | tr '[:upper:]' '[:lower:]')
 here=${here:-this Mac}
 
 usage() {
-    echo "usage: op-sa unlock [--for 12h] | lock | status | ttl | <op command>" >&2
+    echo "usage: op-sa unlock [--for 12h] [--on <peer>] | lock | status | ttl | <op command>" >&2
     exit 2
 }
 
 closed() {
-    echo "op-sa: the 1Password window is closed on $here. Run \`op-sa unlock\`." >&2
+    echo "op-sa: the 1Password window is closed on $here. Run \`op-sa unlock\` here," \
+        "or \`op-sa unlock --on $here\` on the other Mac." >&2
     exit 3
 }
 
@@ -60,6 +74,9 @@ to_seconds() {
     case $number in
         ''|*[!0-9]*) return 1 ;;
     esac
+    # Remove leading zeros. Shell arithmetic reads 010 as octal.
+    number=${number#"${number%%[!0]*}"}
+    number=${number:-0}
     case $1 in
         *h) echo $((number * 3600)) ;;
         *m) echo $((number * 60)) ;;
@@ -69,6 +86,7 @@ to_seconds() {
 
 unlock() {
     seconds=$max_seconds
+    peer=""
     while [ $# -gt 0 ]; do
         case $1 in
             --for)
@@ -78,6 +96,13 @@ unlock() {
             --for=*)
                 seconds=$(to_seconds "${1#--for=}") || usage
                 shift ;;
+            --on)
+                [ $# -ge 2 ] || usage
+                peer=$2
+                shift 2 ;;
+            --on=*)
+                peer=${1#--on=}
+                shift ;;
             *) usage ;;
         esac
     done
@@ -85,30 +110,56 @@ unlock() {
         echo "op-sa: the window can be open for 12 hours or less" >&2
         exit 2
     fi
-    if [ ! -x "$helper" ]; then
+    # The list of peers is fixed, so a typo or a variable cannot send the
+    # tokens to a different host.
+    case $peer in
+        "$here") peer="" ;;
+        ''|aqua|onyx) ;;
+        *)
+            echo "op-sa: --on takes aqua or onyx" >&2
+            exit 2 ;;
+    esac
+    if [ -z "$peer" ] && [ ! -x "$helper" ]; then
         echo "op-sa: $helper is not installed. Run chezmoi apply." >&2
         exit 1
     fi
 
-    # One call, so one approval. The op wrapper sends the prompt to the Mac
-    # where you are. A service account cannot read the Private vault, so
-    # remove a token that the caller set.
+    # One call, so one approval. A service account cannot read the Private
+    # vault, so remove a token that the caller set.
     if ! tokens=$(env -u OP_SERVICE_ACCOUNT_TOKEN op item get "$token_item" \
-        --vault "$token_vault" --fields label=work,label=personal --reveal); then
+        --vault "$token_vault" --fields label=work,label=personal --reveal) ||
+        [ -z "$tokens" ]; then
         echo "op-sa: 1Password did not give the tokens" >&2
         exit 1
     fi
-    # The output is "WORK,PERSONAL". A token has no comma.
+    # The output is "WORK,PERSONAL". A token is "ops_" and then base64url
+    # characters only. Refuse any other character, so that a changed item
+    # cannot add a line, and thus a key, to the request to the helper.
     work=${tokens%%,*}
     personal=${tokens#*,}
-    case $tokens/$personal in
-        ops_*,ops_*/*,*) valid=no ;;
-        ops_*,ops_*/*) valid=yes ;;
+    valid=yes
+    case $tokens in
+        *,*) ;;
         *) valid=no ;;
     esac
+    for token in "$work" "$personal"; do
+        case $token in
+            ops_?*) ;;
+            *) valid=no ;;
+        esac
+        case ${token#ops_} in
+            *[!A-Za-z0-9_-]*) valid=no ;;
+        esac
+    done
+    token=""
     if [ "$valid" = no ]; then
         echo "op-sa: the item '$token_item' must have two fields, work and personal, with a service-account token in each" >&2
         exit 1
+    fi
+
+    if [ -n "$peer" ]; then
+        open_on_peer
+        return
     fi
 
     # printf is a shell builtin, so the tokens are not in the arguments of a
@@ -119,6 +170,26 @@ unlock() {
     fi
     unset tokens work personal
     echo "op-sa: the window is open on $here until $(date -r $(($(date +%s) + seconds)) '+%H:%M')"
+}
+
+# Send the tokens to the helper on $peer. Tailscale SSH does not give back
+# the exit status of the remote command. So the remote command prints a word
+# after the helper opens the window, and op-sa looks for that word.
+open_on_peer() {
+    # $seconds is a number (see to_seconds). The single quotes keep $HOME for
+    # the shell on the peer, because the home folder differs on each Mac.
+    reply=$(printf 'sa.work=%s\nsa.personal=%s\n' "$work" "$personal" |
+        ssh -T -a -x -o BatchMode=yes -o ConnectTimeout=4 "$peer" \
+            '"$HOME/.config/op-sa-window/bin/op-sa-window" open '"$seconds"' && echo op-sa-opened')
+    unset tokens work personal
+    case $reply in
+        op-sa-opened|*"
+op-sa-opened") ;;
+        *)
+            echo "op-sa: the helper on $peer did not open the window" >&2
+            exit 1 ;;
+    esac
+    echo "op-sa: the window is open on $peer until $(date -r $(($(date +%s) + seconds)) '+%H:%M')"
 }
 
 case ${1:-} in

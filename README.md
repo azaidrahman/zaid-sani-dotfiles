@@ -52,6 +52,11 @@ vault. `op-sa unlock` puts them in memory for 12 hours or less. This time is
   - `op-sa unlock` gets both tokens with one approval in 1Password. The
     LaunchAgent `com.zaid.op-sa-window` keeps them in memory, and deletes them
     when the window closes. Each Mac has its own window.
+  - If an agent on the other Mac needs the window, run
+    `op-sa unlock --on <peer>` on the Mac where you sit. You approve here, and
+    the tokens go to the helper on the peer over SSH. 1Password shows its
+    prompt only to a process in your desktop session, so an `op` call over SSH
+    cannot ask for approval.
   - If the window is closed, `op-sa` and the tools below stop at once with a
     message. They never wait for a prompt.
   - `op-sa lock` closes the window. `op-sa status` shows it. `,op-sa-health`
@@ -67,12 +72,6 @@ vault. `op-sa unlock` puts them in memory for 12 hours or less. This time is
   `GIT_CONFIG_*` — still hit the shim.
 - **SSH** — driven by the 1Password SSH agent (`private_Library/LaunchAgents`);
   `run_after_ensure-ssh-agent.sh` keeps `com.zaid.ssh-agent` loaded.
-- **The `op` wrapper (`~/.local/shims/op`)** — 1Password shows the approval
-  prompt on the Mac where `op` runs. If an agent on one Mac calls `op` and you
-  sit at the other Mac, the wrapper runs the command on your Mac over SSH. The
-  prompt then opens where you can see it. The wrapper moves only commands that
-  print a secret, such as `op read` and `op item get`. All other calls run
-  with no change. `~/.local/shims` is first in `PATH`, before Homebrew.
 - **`twg` Bitbucket token** — all machines use one token, the `TWG.BB.API_TOKEN`
   item in the work vault. On each apply, `run_after_sync-twg-bb-token.sh`
   copies the token into `~/.config/twg/auth.conf`. The script finds the item by
