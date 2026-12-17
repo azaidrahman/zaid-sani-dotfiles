@@ -191,7 +191,7 @@ check_sa "--vault=value" 0 "token=ops_work args=item get --vault=Work Vault i" -
 check_sa "no service account for Private" 3 "" -- read "op://Private/i/f"
 check_sa "no vault in the args" 3 "" -- item list
 
-for spec in 30s:30 2m:120 1h:3600; do
+for spec in 30s:30 2m:120 1h:3600 010h:36000; do
     run_sa -- unlock --for "${spec%%:*}"
     [ "$rc" = 0 ] || fail "op-sa: unlock --for ${spec%%:*}: exit $rc ($err)"
     run_sa -- ttl
@@ -210,8 +210,46 @@ check_sa "after lock, status says closed" 3 "op-sa: the window is closed on $(sc
 
 start_server
 check_sa "op output that is not two tokens: unlock fails" 1 "" FAKE_TOKENS=ops_one -- unlock
-check_sa "a token with a comma: unlock fails" 1 "" FAKE_TOKENS=ops_a,ops_b,ops_c -- unlock
+check_sa "a newline in a token: unlock fails" 1 "" FAKE_TOKENS=$'ops_a\nsa.evil=x,ops_b' -- unlock
 check_sa "after a failed unlock, the window stays closed" 3 "" -- read "op://Work Vault/i/f"
+run_sa FAKE_TOKENS= -- unlock
+case $rc/$err in 1/*"did not give the tokens"*) ;; *) fail "op-sa: empty op output: want exit 1 and 'did not give the tokens', got $rc ($err)" ;; esac
+
+# --- op-sa unlock --on ----------------------------------------------------------
+
+# The ssh stub runs the remote command here, in the test HOME. Like Tailscale
+# SSH, it always exits 0, also when the remote command fails.
+cat >"$bin/ssh" <<'SH'
+#!/bin/sh
+{ echo "SSH"; for a in "$@"; do echo "arg=$a"; done; } >>"$LOG"
+for a in "$@"; do last=$a; done
+HOME=${FAKE_SSH_HOME:-$HOME} sh -c "$last"
+exit 0
+SH
+chmod +x "$bin/ssh"
+
+here=$(scutil --get LocalHostName | tr '[:upper:]' '[:lower:]')
+peer=onyx
+[ "$here" = onyx ] && peer=aqua
+
+run_sa -- lock
+server_stops || fail "op-sa --on: lock did not stop the helper"
+start_server
+: >"$LOG"
+run_sa -- unlock --for 1h --on "$peer"
+case $rc/$out in "0/op-sa: the window is open on $peer until "*) ;; *) fail "op-sa --on: want exit 0 and the peer, got $rc [$out] ($err)" ;; esac
+grep -qx "arg=$peer" "$LOG" || fail "op-sa --on: ssh did not go to $peer"
+grep -q 'ops_' "$LOG" && fail "op-sa --on: a token is in the arguments of a command: $(cat "$LOG")"
+run_sa SHELLOPTS=xtrace -- unlock --on "$peer"
+case $err in *ops_work*|*ops_personal*) fail "op-sa: a trace prints the tokens" ;; esac
+check_sa "--on: the window is open in the helper that ssh reached" 0 "token=ops_work args=read op://Work Vault/i/f" -- read "op://Work Vault/i/f"
+
+run_sa FAKE_SSH_HOME="$tmp/nowhere" -- unlock --on "$peer"
+case $rc/$err in 1/*"did not open the window"*) ;; *) fail "op-sa --on: a failed remote open must fail, got $rc ($err)" ;; esac
+
+: >"$LOG"
+check_sa "--on a host that is not aqua or onyx is refused" 2 "" -- unlock --on evil.example
+[ ! -s "$LOG" ] || fail "op-sa --on: a refused host called op or ssh"
 
 # --- git-credential-op ----------------------------------------------------------
 

@@ -69,15 +69,6 @@ files = [
 ]
 
 [[member]]
-name = "op-shim"
-about = "Send the approval prompt of the 1Password CLI to the Mac that you use"
-core = true
-files = [
-  "dot_local/shims/executable_op",
-  "tests/test-op-approval.sh",
-]
-
-[[member]]
 name = "secret-guard"
 about = "Stop a commit that has a secret or a private word in it"
 core = true
