@@ -439,12 +439,6 @@ icon = "/Applications/Claude.app"
 files = ["dot_claude/mods/chat-cards"]
 
 [[member]]
-name = "image-peek"
-about = "A Claude mod that shows a preview of each pasted image"
-icon = "/Applications/Claude.app"
-files = ["dot_claude/mods/image-peek"]
-
-[[member]]
 name = "workbench"
 about = "A Claude mod that shows the pull request of the branch under the prompt"
 icon = "/Applications/Claude.app"
