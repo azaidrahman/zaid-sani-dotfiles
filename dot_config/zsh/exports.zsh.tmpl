@@ -42,7 +42,7 @@ export TODOIST_OP_REF="op://Personal Development/Todoist.API/credential"
 # Claude Code draws images only in a terminal that it knows: kitty or Ghostty.
 # Rex reports the name "rex", so Claude Code shows text in place of an image.
 # Rex draws kitty graphics, because it uses libghostty. This variable tells
-# Claude Code to draw images. The image-peek mod needs it for its previews.
+# Claude Code to draw images, for example the thumbnails of pasted images.
 if [ "$TERM_PROGRAM" = "rex" ]; then
     export CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1
 fi
