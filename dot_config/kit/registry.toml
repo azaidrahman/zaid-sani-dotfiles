@@ -48,6 +48,7 @@ files = [
   "dot_config/op-sa-window",
   "dot_local/bin/executable_op-sa.tmpl",
   "dot_config/zsh/functions/,op-sa-health.tmpl",
+  "dot_config/zsh/functions/,op-sa-unlock",
   "private_Library/LaunchAgents/com.zaid.op-sa-window.plist.tmpl",
   "run_onchange_after_build-op-sa-window.sh.tmpl",
   "tests/test-op-sa-window.sh",

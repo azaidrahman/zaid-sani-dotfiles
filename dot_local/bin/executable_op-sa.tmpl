@@ -14,6 +14,9 @@
 #   op-sa unlock --on <peer>   Approve on this Mac, and open the window on the
 #                              peer (aqua or onyx). Use it when an agent on
 #                              the peer needs the window and you sit here.
+#   ,op-sa-unlock [--for 6h]   The same, started from a shell on the peer.
+#                              Rex runs `op-sa unlock --on` on the Mac where
+#                              you sit. This is a zsh function.
 #   op-sa lock                 Close the window now.
 #   op-sa status               Show if the window is open, and until when.
 #   op-sa ttl                  Print the seconds that are left, for scripts.
@@ -63,8 +66,8 @@ usage() {
 }
 
 closed() {
-    echo "op-sa: the 1Password window is closed on $here. Run \`op-sa unlock\` here," \
-        "or \`op-sa unlock --on $here\` on the other Mac." >&2
+    echo "op-sa: the 1Password window is closed on $here. Run \`op-sa unlock\` here." \
+        "If you sit at the other Mac, run \`,op-sa-unlock\` here instead." >&2
     exit 3
 }
 
