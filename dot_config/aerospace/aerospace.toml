@@ -118,26 +118,29 @@ run = 'layout floating'
 # Workspace 6 - Secondary Apps
 # Workspace 7 - Main aka Blank (Place to do splits)
 
+# No app has a fixed workspace. A new window opens on the focused workspace.
+# After that, the window stays where you move it, and its launch key goes to it.
+
 # Browser
-[[on-window-detected]]
-if.app-name-regex-substring = 'Vivaldi'
-run = 'move-node-to-workspace 1'
-[[on-window-detected]]
-if.app-name-regex-substring = 'Arc'
-run = 'move-node-to-workspace 1'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Vivaldi'
+# run = 'move-node-to-workspace 1'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Arc'
+# run = 'move-node-to-workspace 1'
 
 # Apps
-[[on-window-detected]]
-if.app-name-regex-substring = 'Docker'
-run = 'move-node-to-workspace 6'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Docker'
+# run = 'move-node-to-workspace 6'
 
 #News
-[[on-window-detected]]
-if.app-name-regex-substring = 'Inoreader'
-run = 'move-node-to-workspace 2'
-[[on-window-detected]]
-if.app-name-regex-substring = 'IINA'
-run = 'move-node-to-workspace 6'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Inoreader'
+# run = 'move-node-to-workspace 2'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'IINA'
+# run = 'move-node-to-workspace 6'
 # run = 'layout floating'  
 
 # Terminal
@@ -145,32 +148,32 @@ run = 'move-node-to-workspace 6'
 if.app-id = "com.mitchellh.ghostty"
 run = [
   "layout floating",
-  "move-node-to-workspace 1",
+  # "move-node-to-workspace 1",
 ]
 
 # Note
-[[on-window-detected]]
-if.app-name-regex-substring = 'Obsidian'
-run = 'move-node-to-workspace 1'
-[[on-window-detected]]
-if.app-id = 'info.sioyek.sioyek'
-run = 'move-node-to-workspace 1'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Obsidian'
+# run = 'move-node-to-workspace 1'
+# [[on-window-detected]]
+# if.app-id = 'info.sioyek.sioyek'
+# run = 'move-node-to-workspace 1'
 
 # AI
 # [[on-window-detected]]
 # if.app-name-regex-substring = 'T3 Chat'
 # run = 'move-node-to-workspace 8'
-[[on-window-detected]]
-if.app-name-regex-substring = 'Claude'
-run = 'move-node-to-workspace 2'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Claude'
+# run = 'move-node-to-workspace 2'
 
 # Emails & Tasks
-[[on-window-detected]]
-if.app-name-regex-substring = 'Fantastical'
-run = 'move-node-to-workspace 2'
-[[on-window-detected]]
-if.app-name-regex-substring = 'Outlook'
-run = 'move-node-to-workspace 2'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Fantastical'
+# run = 'move-node-to-workspace 2'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Outlook'
+# run = 'move-node-to-workspace 2'
 
 # Chats
 [[on-window-detected]]
@@ -179,20 +182,18 @@ run = 'layout floating'
 [[on-window-detected]]
 if.app-id = 'com.apple.FaceTime'
 run = 'layout floating'
-# WhatsApp has no rule. A new window opens on the focused workspace.
-# After that, the window stays where you move it, and ropt+w goes to it.
 # [[on-window-detected]]
 # if.app-id = 'net.whatsapp.WhatsApp'
 # run = 'move-node-to-workspace 2'
-[[on-window-detected]]
-if.app-name-regex-substring = 'Slack'
-run = 'move-node-to-workspace 2'
-[[on-window-detected]]
-if.app-name-regex-substring = 'Telegram'
-run = 'move-node-to-workspace 6'
-[[on-window-detected]]
-if.app-id = 'com.microsoft.teams2'
-run = 'move-node-to-workspace 1'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Slack'
+# run = 'move-node-to-workspace 2'
+# [[on-window-detected]]
+# if.app-name-regex-substring = 'Telegram'
+# run = 'move-node-to-workspace 6'
+# [[on-window-detected]]
+# if.app-id = 'com.microsoft.teams2'
+# run = 'move-node-to-workspace 1'
 
 # [[on-window-detected]]
 #   if.app-id = 'com.github.th-ch.youtube-music'
