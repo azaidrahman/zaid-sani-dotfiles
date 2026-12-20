@@ -1,0 +1,72 @@
+# ,op-sa-unlock - Open the op-sa window on this Mac. Get the approval in
+#                 1Password on the other Mac (aqua or onyx).
+#
+#   ,op-sa-unlock [--for 6h]    The window stays open for 6 hours, unless you
+#                               give --for. The maximum is 12 hours.
+#
+# Use it when you sit at one Mac and the shell runs on the other Mac. For
+# example, you sit at aqua, and a Rex pane on aqua holds a shell on onyx. A
+# plain `op-sa unlock` in that shell shows its prompt on onyx, where you are
+# not.
+#
+# The function opens a temporary Rex session on the other Mac. The session
+# runs `op-sa unlock --on <this Mac>`. Rex runs the command in the desktop
+# session of that Mac, so 1Password can show its prompt there. A command over
+# SSH cannot do this (see `op-sa`). The function shows the output, and then
+# removes the session.
+
+emulate -L zsh
+
+local arg
+for arg in "$@"; do
+    if [[ $arg == --on || $arg == --on=* ]]; then
+        print -u 2 ",op-sa-unlock: do not give --on. The function opens the window on this Mac."
+        return 2
+    fi
+done
+
+local here peer
+here=${(L)$(scutil --get LocalHostName 2>/dev/null)}
+case $here in
+    aqua) peer=onyx ;;
+    onyx) peer=aqua ;;
+    *)
+        print -u 2 ",op-sa-unlock: this Mac is not aqua or onyx. Run \`op-sa unlock\`."
+        return 2 ;;
+esac
+
+# Rex puts rex on PATH in its own terminals only.
+local rex=${commands[rex]:-"$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"}
+if [[ ! -x $rex ]]; then
+    print -u 2 ",op-sa-unlock: rex is not installed"
+    return 1
+fi
+
+# Rex gives each word to the command as one argument, so "$@" is safe here.
+# op-sa uses the last --for, so a --for in "$@" replaces the 6h default.
+local out
+if ! out=$("$rex" -S "$peer" new op-sa-unlock --keep-open --json -- \
+    op-sa unlock --on "$here" --for 6h "$@"); then
+    print -u 2 ",op-sa-unlock: Rex did not open a session on $peer"
+    return 1
+fi
+
+local sid blk rc=1
+sid=$(print -r -- "$out" | jq -r '.session_id // empty')
+blk=$(print -r -- "$out" | jq -r '.initial_windows[0].block_ids[0] // empty')
+if [[ -z $sid || -z $blk ]]; then
+    print -u 2 ",op-sa-unlock: Rex did not give the session on $peer"
+    return 1
+fi
+
+print "op-sa: approve the request in 1Password on $peer"
+{
+    "$rex" -S "$peer" wait "$blk" --for 3m >/dev/null
+    rc=$?
+    "$rex" -S "$peer" capture -b "$blk" --trim
+} always {
+    # This session is the one that the function made. Remove it also when
+    # the wait fails or you press Ctrl-C.
+    "$rex" -S "$peer" session kill "$sid" >/dev/null 2>&1
+}
+return $rc

@@ -57,6 +57,10 @@ vault. `op-sa unlock` puts them in memory for 12 hours or less. This time is
     the tokens go to the helper on the peer over SSH. 1Password shows its
     prompt only to a process in your desktop session, so an `op` call over SSH
     cannot ask for approval.
+  - If your shell runs on the other Mac, run `,op-sa-unlock` in that shell.
+    It opens a temporary Rex session on the Mac where you sit, and runs
+    `op-sa unlock --on` there. You approve where you sit, and the window opens
+    where the shell runs.
   - If the window is closed, `op-sa` and the tools below stop at once with a
     message. They never wait for a prompt.
   - `op-sa lock` closes the window. `op-sa status` shows it. `,op-sa-health`
