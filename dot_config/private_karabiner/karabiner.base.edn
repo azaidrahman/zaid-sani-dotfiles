@@ -270,16 +270,17 @@
   ;; safe there: F13-F20 with modifiers are global hotkeys (data/fkey-index.tsv).
   ;; The bottom-left keys keep the device swaps, so Command+Tab still works.
   ;; Caps+F sends hyper+F, which opens the Window Peek switcher in Alfred. Thus
-  ;; CTRL-SHIFT-F is not a WoW bind. The variable shows that Caps is down, so
-  ;; Tab+Shift+F still sends CTRL-SHIFT-F.
+  ;; CTRL-SHIFT-F is not a WoW bind. Caps sends the right Ctrl and Shift, and
+  ;; Tab+Shift sends the left ones, so Tab+Shift+F still sends CTRL-SHIFT-F.
+  ;; Do not use a variable for Caps. Window Peek takes the focus from WoW, and
+  ;; gamekeys then selects the "Zaid" profile. If you release Caps in that
+  ;; profile, the variable stays set, and each F opens Window Peek.
   {:des "WoW: Tab to Ctrl, Caps to Ctrl+Shift, Caps+F to Window Peek"
    :rules
    [:WoW
-    [:##f         :!QWERf         :wow-caps]
+    [:!WR##f      :!QWERf         nil]
     [:##tab       :left_control   nil {:alone :tab}]
-    ;; Set the variable first. Karabiner holds only the last key in "to".
-    [:##caps_lock [["wow-caps" 1] :!Sleft_control] nil
-     {:alone :keypad_slash :afterup ["wow-caps" 0]}]]}
+    [:##caps_lock :!Rright_control nil {:alone :keypad_slash}]]}
 
 ;; BEGIN WORKSPACE-RULES (auto-generated from scripts/help-text.yaml)
 ;; END WORKSPACE-RULES

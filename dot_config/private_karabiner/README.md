@@ -88,7 +88,8 @@ device swaps, so Command+Tab still works in the game.
 
 Caps Lock+F sends hyper+F. This key opens the Window Peek switcher in Alfred,
 the same as in the "Zaid" profile. Thus `CTRL-SHIFT-F` is not a bind from Caps
-Lock. Tab+Shift+F still sends `CTRL-SHIFT-F`.
+Lock. Caps Lock sends the right Ctrl and Shift keys, and Tab+Shift sends the
+left keys. Thus Tab+Shift+F still sends `CTRL-SHIFT-F`.
 
 OpenLogi, not Karabiner, controls the MX Master 3. In WoW, the back and
 forward buttons send mouse buttons 4 and 5 (BUTTON4 and BUTTON5 in WoW). The
