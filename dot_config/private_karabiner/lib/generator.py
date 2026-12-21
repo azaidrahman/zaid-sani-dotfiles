@@ -744,6 +744,31 @@ def generate_hyper_fkey_index(hyper_data, labels):
 
 # -- Media keys on fn+F-key ---------------------------------------------------
 
+def generate_alt_layer_copies(profiles, app_rules, ws_rules):
+    """Copy the app-launch rules and the workspace rules into other profiles.
+
+    The default profile gets the rules with no profile tag. Goku cannot write
+    one rule for two profiles. Thus each name in "profiles" gets its own copy
+    of the two blocks. The triggers (Right Option and Left Option) are
+    hand-written in karabiner.base.edn.
+    """
+    header = ';; BEGIN ALT-LAYER-COPIES (auto-generated from config/app.yaml and config/help-text.yaml)'
+    footer = ';; END ALT-LAYER-COPIES'
+    lines = [header]
+    for profile in profiles:
+        for des, rules in ((f'App launcher (Right Option) ({profile})', app_rules),
+                           (f'Workspace shortcuts (Left Option) ({profile})', ws_rules)):
+            if not rules.strip():
+                continue
+            lines.append(f'  {{:des "{des}"')
+            lines.append('   :rules')
+            lines.append(f'   [:{profile}')
+            lines.append(rules.rstrip())
+            lines.append('   ]}')
+    lines.append(footer)
+    return '\n'.join(lines)
+
+
 def generate_fn_media_rules(data):
     """Make one rule block for each profile from config/fn-media.yaml.
 

@@ -25,7 +25,8 @@ from lib.generator import (LAYERS, generate_app_rules, generate_layer,
                             load_hyperkeys, print_mapping, generate_key_index,
                             generate_fkey_index, generate_hyper_fkey_index,
                             live_fkey_actions, check_hyper_misc,
-                            generate_fn_media_rules)
+                            generate_fn_media_rules,
+                            generate_alt_layer_copies)
 from lib import kmhotkeys
 
 # -- Paths --------------------------------------------------------------------
@@ -177,6 +178,14 @@ else:
     ws_block = ws_block_header + '\n' + ws_block_footer
 
 edn = replace_block(edn, r';; BEGIN WORKSPACE-RULES.*?;; END WORKSPACE-RULES', ws_block, 'workspace-rules')
+
+# Right Option (app launcher) and Left Option (workspace) in other profiles.
+# These profiles get a copy of the two layers. The gamekeys agent selects the
+# "WoW" profile while the game is in front. In WoW, the binds on Left Option
+# keys (ALT-1, ALT-Q, and so on) thus go to AeroSpace, not to the game.
+ALT_LAYER_PROFILES = ['WoW']
+alt_copies = generate_alt_layer_copies(ALT_LAYER_PROFILES, rules, ws_rules)
+edn = replace_block(edn, r';; BEGIN ALT-LAYER-COPIES.*?;; END ALT-LAYER-COPIES', alt_copies, 'alt-layer-copies')
 
 # Hyper rules
 hyper_block = generate_hyper_rules(hyper_data, hyper_labels)

@@ -91,6 +91,21 @@ the same as in the "Zaid" profile. Thus `CTRL-SHIFT-F` is not a bind from Caps
 Lock. Caps Lock sends the right Ctrl and Shift keys, and Tab+Shift sends the
 left keys. Thus Tab+Shift+F still sends `CTRL-SHIFT-F`.
 
+Right Option and Left Option work the same as in the "Zaid" profile. Right
+Option opens the app launcher, and Left Option opens the workspace layer of
+AeroSpace. The build copies the rules of the two layers from `config/app.yaml`
+and `config/help-text.yaml` into the "WoW" profile. Each change to those files
+thus also changes WoW. The triggers are in `karabiner.base.edn`.
+
+Left Option is the thumb Alt of WoW. Thus `ALT-1`, `ALT-Q`, and the other keys
+of the workspace layer go to AeroSpace, not to the game. Bind those actions in
+the game to keys that the workspace layer does not use.
+
+If an app opens from the game, gamekeys selects the "Zaid" profile while you
+still hold Right Option. That profile does not see the release of the key.
+Thus gamekeys sets the variable of the app launcher to 0 after it leaves a game
+profile.
+
 OpenLogi, not Karabiner, controls the MX Master 3. In WoW, the back and
 forward buttons send mouse buttons 4 and 5 (BUTTON4 and BUTTON5 in WoW). The
 gesture button sends F8. See `dot_config/openlogi/`.

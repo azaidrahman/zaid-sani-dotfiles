@@ -442,6 +442,121 @@
     [:##tab       :left_control   nil {:alone :tab}]
     [:##caps_lock :!Rright_control nil {:alone :keypad_slash}]]}
 
+  ;; In WoW, Right Option and Left Option work the same as in the "Zaid"
+  ;; profile. This block has the triggers, the help, and the hand-written Left
+  ;; Option keys. The build copies the app keys and the workspace keys from the
+  ;; YAML files into the ALT-LAYER-COPIES block below.
+  ;; Left Option is also the thumb Alt of WoW. Thus ALT-1, ALT-Q, and the other
+  ;; workspace keys go to AeroSpace, not to the game. Bind those in the game
+  ;; to keys that the workspace layer does not use.
+  ;; The app launcher sets the variable "app-launch". If an app opens, WoW is
+  ;; no longer in front, and gamekeys selects the "Zaid" profile. That profile
+  ;; does not see the release of Right Option, so gamekeys sets the variable
+  ;; to 0 after it leaves a game profile.
+  {:des "WoW: Right Option app launcher, Left Option workspace layer"
+   :rules
+   [:WoW
+    [:left_option :left_option nil {:afterup [:clear-ws-help]}]
+    [:right_option [:show-time] ["ro-tapped" 1] {:afterup [:hide-time ["ro-tapped" 0]]}]
+    [:right_option [["app-launch" 1] ["ro-tapped" 1]] nil {:afterup [["app-launch" 0]] :delayed {:invoked ["ro-tapped" 0] :canceled ["ro-tapped" 0]}}]
+    [:slash :show-app-help :app-launch {:afterup :clear-app-help}]
+    [:!Oslash :show-ws-help nil {:afterup :clear-ws-help}]
+    [:!Oclose_bracket :!Ctab]
+    [:!Oopen_bracket  :!CStab]
+    [:!Ocomma  :volume_decrement]
+    [:!Operiod :volume_increment]]}
+
+;; BEGIN ALT-LAYER-COPIES (auto-generated from config/app.yaml and config/help-text.yaml)
+  {:des "App launcher (Right Option) (WoW)"
+   :rules
+   [:WoW
+    ;; Shifted shortcuts
+    [:!Sq "$HOME/.local/bin/browser space-window YouTube":app-launch]
+    [:!Sw [:open "Messages"]              :app-launch]
+    [:!Si [:open "Inoreader"]             :app-launch]
+    [:!Sf [:open "/Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app"]:app-launch]
+    [:!Sg [:open "Safari"]                :app-launch]
+    [:!Sl "$HOME/.local/bin/browser tab gmail-work":app-launch]
+    [:!S1 "$HOME/.local/bin/browser space-window Work":app-launch]
+    [:!S2 "$HOME/.local/bin/browser space-window Zaid":app-launch]
+    [:!S3 "$HOME/.local/bin/browser space-window Study":app-launch]
+    [:!S4 "$HOME/.local/bin/browser space-window Research":app-launch]
+    ; [:!St :!TOSf13                    :app-launch]  ;; quick terminal (ghostty)
+    ; [:!Sv [:open "Arc"]                   :app-launch]
+
+    ;; Unshifted shortcuts
+    [:q "$HOME/.local/bin/browser space YouTube":app-launch]
+    [:w [:open "Whatsapp"]                :app-launch]
+    [:e [:open "Obsidian"]                :app-launch]
+    [:r "open -b com.superlogical.rex"    :app-launch]
+    [:t "$HOME/.config/karabiner/scripts/ghostty-window.sh":app-launch]
+    [:i [:open "IINA"]                    :app-launch]
+    [:o [:open "Todoist"]                 :app-launch]
+    [:p "$HOME/.local/bin/browser tab gchat":app-launch]
+    [:backslash :!Cgrave_accent_and_tilde :app-launch]
+    [:s [:open "Slack"]                   :app-launch]
+    [:f [:open "Calendar"]                :app-launch]
+    [:g [:open "iPhone Mirroring"]        :app-launch]
+    [:j [:open "Jira"]                    :app-launch]
+    [:k [:open "Keyboard Maestro"]        :app-launch]
+    [:l "$HOME/.local/bin/browser tab gmail":app-launch]
+    [:x [:open "Mixlet"]                  :app-launch]
+    [:v [:open "Google Chrome"]           :app-launch]
+    [:b [:open "Telegram"]                :app-launch]
+    [:m "$HOME/.local/bin/ytm show"       :app-launch]
+    [:0 [:open "Claude"]                  :app-launch]
+    [:1 "$HOME/.local/bin/browser space Work":app-launch]
+    [:2 "$HOME/.local/bin/browser space Zaid":app-launch]
+    [:3 "$HOME/.local/bin/browser space Study":app-launch]
+    [:4 "$HOME/.local/bin/browser space Research":app-launch]
+    [:9 "$HOME/.local/bin/browser open --float https://todoistenhanced.julesbertolino.fr https://todoistenhanced.julesbertolino.fr":app-launch]
+    [:grave_accent_and_tilde "$HOME/.local/bin/browser no-space":app-launch]
+    ; [:y [:open "Sioyek"]                  :app-launch]
+    ; [:u [:open "Conductor"]               :app-launch]
+    ; [:d [:open "T3 Code (Alpha)"]         :app-launch]
+    ; [:c :!Cgrave_accent_and_tilde         :app-launch]
+    ; [:n [:open "Inoreader"]               :app-launch]
+   ]}
+  {:des "Workspace shortcuts (Left Option) (WoW)"
+   :rules
+   [:WoW
+    ;; opt+key
+    [:!O1      [:aero "workspace 1"]]  ;; ws1
+    [:!O2      [:aero "workspace 2"]]  ;; ws2
+    [:!O3      [:aero "workspace 3"]]  ;; ws3
+    [:!O4      [:aero "workspace 4"]]  ;; ws4
+    [:!Oq      [:aero "workspace 5"]]  ;; ws5
+    [:!Ow      [:aero "workspace 6"]]  ;; ws6
+    [:!Oe      [:aero "workspace 7"]]  ;; ws7
+    [:!Oh      [:aero "focus --boundaries-action wrap-around-the-workspace left"]]  ;; ←
+    [:!Oj      [:aero "focus --boundaries-action wrap-around-the-workspace down"]]  ;; ↓
+    [:!Ok      [:aero "focus --boundaries-action wrap-around-the-workspace up"]]  ;; ↑
+    [:!Ol      [:aero "focus --boundaries-action wrap-around-the-workspace right"]]  ;; →
+    [:!Oo      [:aero "focus-back-and-forth"]]  ;; back
+    [:!Op      [:aero "fullscreen"]]  ;; full
+    [:!Oa      [:aero "layout floating tiling"]]  ;; float
+    [:!O8      [:aero "layout v_accordion"]]  ;; vacc
+    [:!O9      [:aero "layout h_accordion"]]  ;; hacc
+    [:!O0      [:aero "layout tiles horizontal vertical"]]  ;; tile
+    [:!Ohyphen                   [:aero "resize smart -70"]]  ;; -size
+    [:!Oequal_sign               [:aero "resize smart +70"]]  ;; +size
+
+    ;; opt+shift+key
+    [:!OS1     [:aero "move-node-to-workspace 1 --focus-follows-window"]]  ;; →ws1
+    [:!OS2     [:aero "move-node-to-workspace 2 --focus-follows-window"]]  ;; →ws2
+    [:!OS3     [:aero "move-node-to-workspace 3 --focus-follows-window"]]  ;; →ws3
+    [:!OS4     [:aero "move-node-to-workspace 4 --focus-follows-window"]]  ;; →ws4
+    [:!OSq     [:aero "move-node-to-workspace 5 --focus-follows-window"]]  ;; →ws5
+    [:!OSw     [:aero "move-node-to-workspace 6 --focus-follows-window"]]  ;; →ws6
+    [:!OSe     [:aero "move-node-to-workspace 7 --focus-follows-window"]]  ;; →ws7
+    [:!OSh     [:aero "move left"]]  ;; mv←
+    [:!OSj     [:aero "move down"]]  ;; mv↓
+    [:!OSk     [:aero "move up"]]  ;; mv↑
+    [:!OSl     [:aero "move right"]]  ;; mv→
+    [:!OSp     [:aero "macos-native-fullscreen"]]  ;; nfull
+   ]}
+;; END ALT-LAYER-COPIES
+
 ;; BEGIN WORKSPACE-RULES (auto-generated from config/help-text.yaml)
   {:des "Workspace shortcuts (Left Option)"
    :rules

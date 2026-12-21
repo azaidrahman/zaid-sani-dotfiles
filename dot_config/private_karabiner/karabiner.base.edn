@@ -282,6 +282,33 @@
     [:##tab       :left_control   nil {:alone :tab}]
     [:##caps_lock :!Rright_control nil {:alone :keypad_slash}]]}
 
+  ;; In WoW, Right Option and Left Option work the same as in the "Zaid"
+  ;; profile. This block has the triggers, the help, and the hand-written Left
+  ;; Option keys. The build copies the app keys and the workspace keys from the
+  ;; YAML files into the ALT-LAYER-COPIES block below.
+  ;; Left Option is also the thumb Alt of WoW. Thus ALT-1, ALT-Q, and the other
+  ;; workspace keys go to AeroSpace, not to the game. Bind those in the game
+  ;; to keys that the workspace layer does not use.
+  ;; The app launcher sets the variable "app-launch". If an app opens, WoW is
+  ;; no longer in front, and gamekeys selects the "Zaid" profile. That profile
+  ;; does not see the release of Right Option, so gamekeys sets the variable
+  ;; to 0 after it leaves a game profile.
+  {:des "WoW: Right Option app launcher, Left Option workspace layer"
+   :rules
+   [:WoW
+    [:left_option :left_option nil {:afterup [:clear-ws-help]}]
+    [:right_option [:show-time] ["ro-tapped" 1] {:afterup [:hide-time ["ro-tapped" 0]]}]
+    [:right_option [["app-launch" 1] ["ro-tapped" 1]] nil {:afterup [["app-launch" 0]] :delayed {:invoked ["ro-tapped" 0] :canceled ["ro-tapped" 0]}}]
+    [:slash :show-app-help :app-launch {:afterup :clear-app-help}]
+    [:!Oslash :show-ws-help nil {:afterup :clear-ws-help}]
+    [:!Oclose_bracket :!Ctab]
+    [:!Oopen_bracket  :!CStab]
+    [:!Ocomma  :volume_decrement]
+    [:!Operiod :volume_increment]]}
+
+;; BEGIN ALT-LAYER-COPIES (auto-generated from config/app.yaml and config/help-text.yaml)
+;; END ALT-LAYER-COPIES
+
 ;; BEGIN WORKSPACE-RULES (auto-generated from scripts/help-text.yaml)
 ;; END WORKSPACE-RULES
 
