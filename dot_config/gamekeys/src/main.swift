@@ -182,6 +182,20 @@ private func select(_ profile: String) {
         changedNotification, object: nil, userInfo: nil, deliverImmediately: true)
 }
 
+// The variables of the Right Option app launcher in karabiner.edn. The "WoW"
+// profile has the app launcher too. If you open an app from the game, the
+// agent selects the earlier profile while you still hold Right Option. That
+// profile does not see the release, so "app-launch" stays 1, and each letter
+// opens an app. Thus set the variables to 0 after the agent leaves a game.
+private let layerVariables = #"{"app-launch":0,"ro-tapped":0}"#
+
+private func clearLayerVariables() {
+    let result = run(cli, ["--set-variables", layerVariables], timeout: cliTimeout)
+    if result.status != 0 {
+        log("could not set the layer variables to 0: \(result.timedOut ? "time-out" : result.output)")
+    }
+}
+
 // Set Caps Lock to off. In the WoW profile, the Caps key sends Ctrl+Shift, so
 // in the game you cannot turn Caps Lock off. If Caps Lock is on, WoW records
 // CAPSLOCK in place of the bind that you push. On 2026-12-16, the Caps Lock
@@ -371,6 +385,7 @@ private final class Watcher {
         guard let current, gameProfiles.contains(current) else { return }
         select(previous ?? mainProfile)
         previous = nil
+        clearLayerVariables()
     }
 }
 
@@ -622,7 +637,7 @@ private final class MenuController: NSObject, NSMenuDelegate {
     }
 
     // True in each game profile. The "WoW" profile has a few rules for the
-    // game, but the normal keybinds are off there too.
+    // game and the two Option layers, but the other keybinds are off there.
     private var keybindsOff: Bool { profile.map(gameProfiles.contains) ?? false }
 
     private var agentIsRunning: Bool {
