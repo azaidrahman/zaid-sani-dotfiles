@@ -90,13 +90,12 @@ def talk(item, tickets, today, since, me):
             by = "You" if c["by"] == me else c["by"]
             lines.append((f'<strong>{escape(by)}</strong>, {when}{new}', escape(c["text"])))
         if lines:
-            who, text = lines[0]
             more = "".join(f"<p>{w}<br>{x}</p>" for w, x in lines)
             if t["total"] > len(lines):
                 more += f'<p>The ticket has {t["total"] - len(lines)} older comments.</p>'
             count = "1 comment" if t["total"] == 1 else f'{t["total"]} comments'
-            out += (f'<details class="talk"><summary><span>{who}: {text}</span>'
-                    f'<em>{count}</em></summary>{more}</details>')
+            out += (f'<details class="talk"><summary><em>{count}</em>, '
+                    f'latest from {lines[0][0]}</summary>{more}</details>')
     return out
 
 
@@ -280,11 +279,11 @@ input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #picked textarea{flex:1 1 100%;max-width:1180px;height:160px;font:14px/1.4 ui-monospace,monospace;padding:8px;background:var(--bg);color:var(--ink)}#picked textarea[hidden]{display:none}
 body:has(#picked:not([hidden])){padding-bottom:140px}
 .ticket strong,.talk strong{font-weight:600}li p:empty{display:none}
-.talk{margin:4px 0 6px;max-width:68ch;border-left:3px solid var(--line);padding-left:12px}
+.talk{max-width:68ch}.talk p{border-left:3px solid var(--line);padding-left:12px}
 .talk summary{font-weight:400;font-size:15px;padding-block:4px;list-style:none}.talk summary::-webkit-details-marker{display:none}
-.talk span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.talk em{font-style:normal;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
-.talk em::before{content:"Read "}.talk[open] em::before{content:"Hide "}.talk[open] span{display:none}
+.talk summary{color:var(--soft)}.talk summary strong{font-weight:400}
+.talk em{font-style:normal;text-decoration:underline;text-underline-offset:3px}
+.talk em::before{content:"Read "}.talk[open] em::before{content:"Hide "}
 .talk p{white-space:pre-line;font-size:15px;margin:0 0 12px;overflow-wrap:anywhere}
 summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #notices li{padding-block:8px;border-bottom:1px solid var(--line)}
