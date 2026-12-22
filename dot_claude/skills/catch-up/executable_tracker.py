@@ -140,8 +140,9 @@ def read_session(path, mtime):
     return s if s["tail"] else None
 
 
-def scan_sessions():
-    cut, files = time.time() - DAYS * 86400, []
+def scan_sessions(last_run):
+    # After a long break, read back to the last run.
+    cut, files = min(time.time() - DAYS * 86400, max(last_run, time.time() - 31 * 86400)), []
     root = os.path.join(HOME, ".claude", "projects")
     for project in os.scandir(root) if os.path.isdir(root) else []:
         if not project.is_dir():
@@ -263,7 +264,7 @@ def refresh(db):
     data["people"] = [{"name": n, "note": notes.get(n, ""), "items": i} for n, i in out["people"].items()]
     data["own"], data["halfway"], data["recheck"] = out["own"], out["halfway"], recheck
 
-    sessions = scan_sessions()
+    sessions = scan_sessions((meta(db, "state", {}) or {}).get("last_run") or time.time())
     reviewed = dict(db.execute("select id, reviewed from sessions").fetchall())
     data["worktrees"] = scan_worktrees(sessions, set(data.pop("pr_branches", [])))
     data["sessions"] = [s for s in sessions if s["mtime"] > reviewed.get(s["id"], 0)]

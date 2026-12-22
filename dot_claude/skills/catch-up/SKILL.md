@@ -1,6 +1,6 @@
 ---
 name: catch-up
-description: Use when the user wants to catch up on work in the morning or after time away - "catch me up", "what did I miss", "who is waiting on me", "morning catch-up", "/catch-up". Covers Gmail, Slack, Bitbucket pull requests, Jira tickets, and unfinished Claude sessions, and gives tips on overlapping or wasteful sessions. Also use when the user says that an item on the catch-up page is done or not relevant.
+description: Use when the user wants to catch up on work in the morning or after time away - "catch me up", "what did I miss", "who is waiting on me", "morning catch-up", "weekly catch-up", "/catch-up". Covers Gmail, Slack, Bitbucket pull requests, Jira tickets, and unfinished Claude sessions, and gives tips on overlapping or wasteful sessions. Also use when the user says that an item on the catch-up page is done or not relevant.
 ---
 
 # Catch up
@@ -232,8 +232,10 @@ the date and the week number.
   that slug. The link then stays the same each day.
 - If that artifact is gone, or if `slug` is null, publish a new one. Then call
   `declare_capabilities` with
-  `{"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}}`. The
-  buttons on the page need this.
+  `{"db": {"rules": [{"path": "", "read": "owner", "write": "owner"}]}, "mcp":
+  {"servers": [{"server": "Atlassian MCP", "tools": ["searchJiraIssuesUsingJql"]}]}}`.
+  The buttons on the page need this. The Update button reads Jira again. It
+  does not read Slack, email, or pull requests.
 - If `get_artifact` shows that other people can read the artifact, stop and
   ask. The page holds private messages.
 

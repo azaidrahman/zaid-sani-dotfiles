@@ -11,12 +11,14 @@ import json
 import math
 import re
 import sys
+import time
 from datetime import date, datetime
 from html import escape
 
 KEYS = {"title", "detail", "ball", "due", "since", "new", "links", "command",
         "key", "from", "updated", "activity"}
 AREAS = {"Overlap", "Long session", "Setup", "Desktop"}
+JIRA_TIME = "%Y-%m-%dT%H:%M:%S.%f%z"
 MOST_TIPS = 4  # Nobody acts on a longer list.
 SHOWN = 8  # A longer list keeps the rest behind a "more" control.
 
@@ -77,13 +79,17 @@ def talk(item, tickets, today, since, me):
     found = [(l["label"], tickets[l["label"]]) for l in item.get("links", []) if l["label"] in tickets]
     out = ""
     for key, t in found:
+        latest = 0
         name = f"{escape(key)}: " if len(found) > 1 else ""
         priority = f', {escape(t["priority"])} priority' if t.get("priority") else ""
         none = "" if t["comments"] else " No comments."
-        out += f'<p class="ticket">{name}<strong>{escape(t["status"])}</strong>{priority}.{none}</p>'
+        if t["comments"]:
+            latest = int(datetime.strptime(t["comments"][0]["at"], JIRA_TIME).timestamp()) * 1000
+        out += (f'<p class="ticket" data-ticket="{escape(key)}" data-latest="{latest}">{name}'
+                f'<strong>{escape(t["status"])}</strong>{priority}.{none}</p>')
         lines = []
         for c in t["comments"]:
-            at = datetime.strptime(c["at"], "%Y-%m-%dT%H:%M:%S.%f%z")
+            at = datetime.strptime(c["at"], JIRA_TIME)
             ago = (today - at.date()).days
             when = "today" if ago <= 0 else "yesterday" if ago == 1 else f"{ago} days ago"
             new = " <mark>New comment</mark>" if at.timestamp() > since and c["by"] != me else ""
@@ -200,6 +206,9 @@ def main():
     for key, value in {
         "%TITLE%": title,
         "%DATE%": f"{today:%A} {today.day} {today:%B}, week {week}",
+        "%ME%": json.dumps(data.get("me") or "").replace("<", "\\u003c"),
+        "%MADE%": json.dumps(datetime.fromtimestamp(
+            data.get("gathered_unix", time.time())).strftime("%Y-%m-%d %H:%M")),
         "%SEEN%": str(float(data.get("edits_seen", 0))),
         "%SINCE%": escape(data["since"]), "%HEAD%": escape(data["headline"]),
         "%GAPS%": f'<div class="gaps">{gaps}</div>' if gaps else "",
@@ -242,7 +251,8 @@ u{position:absolute;z-index:1;top:50%;width:14px;height:14px;margin:-7px 0 0 -7p
 u.late{background:var(--ink)}u.today{background:var(--hot);width:20px;height:20px;margin:-10px 0 0 -10px}
 u.them,u.next{border-color:var(--soft)}u.them{border-style:dotted}
 .key{font-size:14px;margin-top:14px!important}
-nav{display:flex;gap:8px;margin-bottom:12px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}#update{margin-left:auto}#update:disabled{opacity:.6;cursor:default}
+#updated{margin-block:0 12px;color:var(--soft)}#updated:empty{display:none}#updated a{color:var(--ink)}
 button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:none;color:inherit;cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 section{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:8px 32px;border-top:2px solid var(--ink);padding-block:20px 36px}
@@ -267,7 +277,8 @@ code{font-size:14px;overflow-wrap:anywhere}
 .edit form button{border:1px solid var(--ink);padding:0 16px;text-decoration:none;color:var(--ink)}
 .said{flex:1 1 100%;margin:4px 0 0;font-size:15px}.said:empty{display:none}
 li.off h3{text-decoration:line-through;font-weight:400}li.off b,li.off h3{color:var(--soft)}li.off b{background:none!important;padding:0}
-li.off div>p,li.off .talk{display:none}u.off{display:none}
+li.off div>p:not(.links),li.off .talk,li.off code{display:none}li.off .links{margin-top:0}
+.ticket[data-gone]::after{content:" Not found in the last update.";color:var(--soft)}u.off{display:none}
 ol input[type=checkbox]{appearance:none;position:relative;width:22px;height:22px;margin:1px 0 0;border:2px solid var(--ink);cursor:pointer}
 ol input[type=checkbox]::after{content:"";position:absolute;inset:-13px}
 ol input[type=checkbox]:checked{background:var(--ink) linear-gradient(var(--hot),var(--hot)) center/10px 10px no-repeat}
@@ -295,7 +306,7 @@ summary:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 </style></head><body>
 <div class="top"><p>%DATE%. Covers everything since %SINCE%.</p><h1>%HEAD%</h1>%GAPS%%CHART%
 <p class="key">Solid dots are past their due date. Yellow is due today. Open rings have no due date and show when the person asked. Dotted rings wait on them.</p></div>
-<main><nav><button id="all" aria-pressed="true">Everything</button><button id="new" aria-pressed="false">New since last time</button></nav>%BODY%</main>
+<main><nav><button id="all" aria-pressed="true">Everything</button><button id="new" aria-pressed="false">New since last time</button><button id="update">Update</button></nav><p id="updated" role="status"></p>%BODY%</main>
 <div id="picked" role="region" aria-label="Selected items" hidden><p role="status"></p><button id="copy">Copy for Claude</button><button id="clear">Clear</button><textarea readonly hidden aria-label="Text to copy"></textarea></div>
 <script>{
 const all=document.getElementById('all'),fresh=document.getElementById('new'),main=document.querySelector('main');
@@ -384,6 +395,98 @@ const start=async()=>{
   edits.where('at','>',SEEN).onSnapshot(s=>s.docs.forEach(d=>{
     if(!busy[d.id]){state[d.id]={...d.data()};paint(d.id)}}),()=>{});
 };
+// Update reads Jira again with the connector of the user. It only reads. The
+// next catch-up does not need this data, so a reload shows the first version.
+const ME=%ME%,MADE=%MADE%,JIRA='Atlassian MCP',SITE='getrnd.atlassian.net';
+const update=document.getElementById('update'),result=document.getElementById('updated');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const wordsOf=body=>{
+  const doc=new DOMParser().parseFromString(String(body||'').replace(/<(br|\\/p|\\/li|\\/tr|\\/h\\d)\\b[^>]*>/g,'$&\\n'),'text/html');
+  return doc.body.textContent.replace(/\\*\\*/g,'').replace(/\\s*\\n\\s*/g,'\\n').trim();
+};
+const search=async(mcp,jql)=>{
+  const issues=[];let next;
+  do{
+    const input={cloudId:SITE,jql,fields:['summary','status','priority','comment'],maxResults:100,...(next?{nextPageToken:next}:{})};
+    const call=()=>mcp.callTool(JIRA,'searchJiraIssuesUsingJql',input,{cache:{refresh:true}});
+    const got=await call().catch(async e=>{if(!e.retryable)throw e;await wait(e.retryAfterMs||1500);return call()});
+    const data=(got.payload||{}).data;
+    if(!data||!Array.isArray(data.issues))throw {code:'shape'};
+    issues.push(...data.issues);next=data.isLast?null:data.nextPageToken;
+  }while(next&&issues.length<500);
+  return issues;
+};
+const PROBLEMS={
+  none:'This view cannot reach Jira. Open the page on claude.ai or in the Claude app.',
+  link:'Jira is not connected. In claude.ai, open Settings, then Connectors, and connect Atlassian MCP.',
+  allow:'This page may not read Jira yet. Click Update again and allow it.',
+  policy:'The Jira search is not available to this page.',
+  other:'Jira did not answer. The page still shows the earlier status. Try again later.'};
+const problemOf=code=>['server_not_connected','needs_reauth','selection_required','server_not_found'].includes(code)?PROBLEMS.link:
+  ['approval_required','not_in_manifest','consent_required','cancelled'].includes(code)?PROBLEMS.allow:
+  ['not_granted','capability_disabled','capability_removed','held_export'].includes(code)?PROBLEMS.none:
+  code==='blocked_by_policy'?PROBLEMS.policy:PROBLEMS.other;
+// Show the new state of one ticket. Return the number of new comments.
+const renew=(line,issue)=>{
+  const f=issue.fields||{},status=(f.status||{}).name||'Unknown',strong=line.querySelector('strong');
+  const all=((f.comment||{}).comments||[]).map(c=>({by:(c.author||{}).displayName||'Unknown',at:Date.parse(c.created),text:wordsOf(c.body)}));
+  // The connector gives the time in minutes.
+  const added=all.filter(c=>c.at>+line.dataset.latest).sort((a,b)=>a.at-b.at),moved=strong.textContent!==status;
+  strong.textContent=status;
+  if(added.length){
+    let box=line.nextElementSibling;
+    if(!box||!box.classList.contains('talk')){
+      box=el('details','','talk');box.append(el('summary'));line.after(box);
+      line.lastChild.textContent=line.lastChild.textContent.replace(' No comments.','');
+    }
+    const head=box.querySelector('summary');
+    for(const c of added){
+      const p=el('p'),by=el('strong',c.by.replace(/[ -]+$/,'')===ME?'You':c.by);
+      p.append(by,', '+new Date(c.at).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'}),el('br'),c.text);
+      head.after(p);
+    }
+    const last=added[added.length-1],total=Math.max((f.comment||{}).total||0,all.length);
+    const mine=last.by.replace(/[ -]+$/,'')===ME;
+    head.replaceChildren(el('em',total+(total===1?' comment':' comments')),', latest from '+(mine?'You':last.by)+' ');
+    if(!mine)head.append(el('mark','New comment'));
+    line.dataset.latest=last.at;
+  }
+  if(moved||added.length){
+    const li=line.closest('li'),h=li.querySelector('h3');li.dataset.new='';
+    if(!h.querySelector('.fresh'))h.append(' ',el('mark',moved?'Status changed':'Updated','fresh'));
+  }
+  return {moved,added:added.length};
+};
+const several=(n,one)=>n+' '+one+(n===1?'':'s');
+update.addEventListener('click',async()=>{
+  update.disabled=true;update.textContent='Updating...';result.textContent='';
+  try{
+    const mcp=window.claude&&claude.use?await claude.use('mcp'):null;
+    if(!mcp)throw {code:'not_granted'};
+    const lines=[...document.querySelectorAll('.ticket[data-ticket]')],keys=[...new Set(lines.map(l=>l.dataset.ticket))];
+    const mine=`assignee = currentUser() AND statusCategory != Done AND created >= "${MADE}"`;
+    const issues=await search(mcp,keys.length?`key in (${keys.join(', ')}) OR (${mine})`:mine);
+    const found=new Map(issues.map(i=>[i.key,i]));let moved=0,added=0,gone=0;
+    const counted=new Set();
+    for(const line of lines){
+      const key=line.dataset.ticket,issue=found.get(key);
+      if(!issue){if(!counted.has(key))gone++;line.dataset.gone='';counted.add(key);continue}
+      delete line.dataset.gone;
+      const r=renew(line,issue);
+      if(!counted.has(key)){moved+=r.moved;added+=r.added}
+      counted.add(key);
+    }
+    const time=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    result.textContent=`Jira updated at ${time}. ${several(moved,'status change')}, ${several(added,'new comment')}.`+
+      (gone?` ${several(gone,'ticket')} not found, so possibly archived.`:'')+' For Slack, email and pull requests, run /catch-up.';
+    const extra=issues.filter(i=>!keys.includes(i.key)&&/^[A-Z][A-Z0-9]*-\\d+$/.test(i.key));
+    if(extra.length){
+      result.append(el('br'),'New for you: ');
+      extra.forEach((i,n)=>{const a=el('a',i.key+' '+((i.fields||{}).summary||''));a.href=`https://${SITE}/browse/${i.key}`;result.append(n?', ':'',a)});
+    }
+  }catch(e){result.textContent=problemOf(e&&e.code)}
+  update.disabled=false;update.textContent='Update';
+});
 start();
 }</script></body></html>
 """
