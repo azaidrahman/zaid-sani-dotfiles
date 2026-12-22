@@ -217,7 +217,7 @@ section{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:8px 3
 section header p{margin:6px 0 0;color:var(--soft);font-size:15px}
 h2{font-size:26px;line-height:1.1;font-weight:500;letter-spacing:-.01em;margin:0}
 ol,ul{list-style:none;margin:0;padding:0}
-ol li{display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;padding-block:12px;border-bottom:1px solid var(--line)}
+ol li{display:grid;grid-template-columns:24px 132px minmax(0,1fr);gap:16px;padding-block:12px;border-bottom:1px solid var(--line)}
 ol li:first-child{padding-top:2px}ol li:last-child{border:0}
 li b{font-weight:600;font-size:15px;line-height:1.6}
 li.today b{background:var(--hot);color:#111;padding:0 8px;justify-self:start;align-self:start}
@@ -236,15 +236,27 @@ code{font-size:14px;overflow-wrap:anywhere}
 .said{flex:1 1 100%;margin:4px 0 0;font-size:15px}.said:empty{display:none}
 li.off h3{text-decoration:line-through;font-weight:400}li.off b,li.off h3{color:var(--soft)}li.off b{background:none!important;padding:0}
 li.off div>p{display:none}u.off{display:none}
+ol input[type=checkbox]{appearance:none;position:relative;width:22px;height:22px;margin:1px 0 0;border:2px solid var(--ink);cursor:pointer}
+ol input[type=checkbox]::after{content:"";position:absolute;inset:-13px}
+ol input[type=checkbox]:checked{background:var(--ink) linear-gradient(var(--hot),var(--hot)) center/10px 10px no-repeat}
+input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#picked{position:fixed;inset:auto 0 0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;padding:12px max(5vw,16px) calc(12px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg)}
+#picked[hidden]{display:none}#picked p{margin:0;font-weight:500}
+#picked button{border-color:var(--bg)}#picked #copy{background:var(--hot);border-color:var(--hot);color:#111}
+#picked button:focus-visible{outline-color:var(--hot)}
+#picked textarea{flex:1 1 100%;max-width:1180px;height:160px;font:14px/1.4 ui-monospace,monospace;padding:8px;background:var(--bg);color:var(--ink)}#picked textarea[hidden]{display:none}
+body:has(#picked:not([hidden])){padding-bottom:140px}
 #notices li{padding-block:8px;border-bottom:1px solid var(--line)}
 .new-only li:not([data-new]),.new-only section:not(:has([data-new])){display:none}
 @media(max-width:760px){section{grid-template-columns:minmax(0,1fr)}.chart a,.axis{grid-template-columns:minmax(0,104px) minmax(0,1fr);font-size:14px}}
-@media(max-width:520px){ol li{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(max-width:520px){ol li{grid-template-columns:24px minmax(0,1fr);gap:2px 12px}li b,li>div{grid-column:2}
+#picked p{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style></head><body>
 <div class="top"><p>%DATE%. Covers everything since %SINCE%.</p><h1>%HEAD%</h1>%GAPS%%CHART%
 <p class="key">Solid dots are past their due date. Yellow is due today. Open rings have no due date and show when the person asked. Dotted rings wait on them.</p></div>
 <main><nav><button id="all" aria-pressed="true">Everything</button><button id="new" aria-pressed="false">New since last time</button></nav>%BODY%</main>
+<div id="picked" role="region" aria-label="Selected items" hidden><p role="status"></p><button id="copy">Copy for Claude</button><button id="clear">Clear</button><textarea readonly hidden aria-label="Text to copy"></textarea></div>
 <script>{
 const all=document.getElementById('all'),fresh=document.getElementById('new'),main=document.querySelector('main');
 const show=on=>{main.classList.toggle('new-only',on);fresh.setAttribute('aria-pressed',on);all.setAttribute('aria-pressed',!on)};
@@ -256,14 +268,44 @@ const SEEN=%SEEN%,state={},busy={},rows={};
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
 const tomorrow=()=>{const d=new Date();d.setDate(d.getDate()+1);
   return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
+
+// Select items, then copy them as one prompt.
+const bar=document.getElementById('picked'),count=bar.querySelector('p'),manual=bar.querySelector('textarea');
+const picks=()=>[...document.querySelectorAll('ol input[type=checkbox]:checked')];
+const tally=()=>{const n=picks().length;bar.hidden=!n;manual.hidden=true;count.textContent=n+(n===1?' item':' items')+' selected'};
+const titleOf=li=>li.querySelector('h3').firstChild.textContent.trim();
+const describe=(box,n)=>{
+  const li=box.closest('li'),code=li.querySelector('code'),detail=li.querySelector('h3+p').textContent.trim();
+  return [`${n+1}. ${titleOf(li)} (${li.closest('section').querySelector('h2').textContent}, ${li.querySelector('b').textContent.toLowerCase()})`,
+    detail,...[...li.querySelectorAll('.links a')].map(a=>a.textContent+': '+a.href),
+    code?'Command: '+code.textContent:'',(state[li.dataset.id]||{}).note?'My note: '+state[li.dataset.id].note:'']
+    .filter(Boolean).join('\\n   ');
+};
+const copy=async()=>{
+  const boxes=picks(),text='Check the current status of '+(boxes.length===1?'this item':'these '+boxes.length+' items')+
+    ' from my catch-up page. For each one, tell me what changed, what is left, and what I must do next. Only read. Do not change or send anything.\\n\\n'+
+    boxes.map(describe).join('\\n\\n');
+  let ok=true;
+  try{await navigator.clipboard.writeText(text)}catch{
+    manual.value=text;manual.hidden=false;manual.select();ok=document.execCommand('copy');manual.hidden=ok;
+  }
+  count.textContent=ok?'Copied '+boxes.length+(boxes.length===1?' item':' items')+'. Paste it into Claude.':'Your browser blocked the copy. Copy this text:';
+};
+document.querySelectorAll('li[data-id]').forEach(li=>{
+  const box=el('input');box.type='checkbox';box.setAttribute('aria-label','Select '+titleOf(li));
+  box.addEventListener('change',tally);li.prepend(box);
+});
+document.getElementById('copy').addEventListener('click',copy);
+document.getElementById('clear').addEventListener('click',()=>{picks().forEach(b=>b.checked=false);tally()});
+
 const paint=(id,failed)=>{
   const r=rows[id],e=state[id]||{};if(!r)return;
-  const off=e.status==='done'||e.status==='later';
+  const off=['done','irrelevant','later'].includes(e.status);
   r.li.classList.toggle('off',off);
   document.querySelectorAll(`u[data-id="${id}"]`).forEach(u=>u.classList.toggle('off',off));
-  r.done.hidden=r.later.hidden=off;r.undo.hidden=!off;
+  r.done.hidden=r.no.hidden=r.later.hidden=off;r.undo.hidden=!off;
   r.note.textContent=e.note?'Change the note':'Tell Claude something';
-  r.said.textContent=failed?'This did not save. Try again.':[e.status==='done'?'Marked as not relevant.':
+  r.said.textContent=failed?'This did not save. Try again.':[e.status==='done'?'Marked as done.':e.status==='irrelevant'?'Marked as not relevant.':
     e.status==='later'?'Hidden until '+e.until+'.':'',e.note?'Your note: '+e.note:''].filter(Boolean).join(' ');
 };
 const start=async()=>{
@@ -273,25 +315,26 @@ const start=async()=>{
     if(busy[id])return;busy[id]=true;
     const before=state[id],li=rows[id].li;
     state[id]={status:'open',note:'',until:null,...before,...change,key:li.dataset.key,
-      title:li.querySelector('h3').firstChild.textContent.trim(),at:Date.now()/1000};
+      title:titleOf(li),at:Date.now()/1000};
     paint(id);
     try{await edits.doc(id).set(state[id])}catch{state[id]=before;paint(id,true)}
     busy[id]=false;
   };
   document.querySelectorAll('li[data-id]').forEach(li=>{
     const id=li.dataset.id,box=el('div','','edit'),form=el('form'),input=el('input');
-    const r=rows[id]={li,done:el('button','Not relevant'),later:el('button','Hide until tomorrow'),
+    const r=rows[id]={li,done:el('button','Done'),no:el('button','Not relevant'),later:el('button','Hide until tomorrow'),
       undo:el('button','Undo'),note:el('button','Tell Claude something'),said:el('p','','said')};
     input.id='note-'+id;input.maxLength=500;input.placeholder='For example: Yashnni took this over';
     input.setAttribute('aria-label','Note for Claude');
     form.hidden=true;form.append(input,el('button','Save'));
     r.said.setAttribute('role','status');
     r.done.onclick=()=>save(id,{status:'done',until:null});
+    r.no.onclick=()=>save(id,{status:'irrelevant',until:null});
     r.later.onclick=()=>save(id,{status:'later',until:tomorrow()});
     r.undo.onclick=()=>save(id,{status:'open',until:null});
     r.note.onclick=()=>{form.hidden=!form.hidden;if(!form.hidden){input.value=(state[id]||{}).note||'';input.focus()}};
     form.onsubmit=e=>{e.preventDefault();form.hidden=true;save(id,{note:input.value.trim()})};
-    box.append(r.done,r.later,r.undo,r.note,form,r.said);li.lastElementChild.append(box);paint(id);
+    box.append(r.done,r.no,r.later,r.undo,r.note,form,r.said);li.lastElementChild.append(box);paint(id);
   });
   edits.where('at','>',SEEN).onSnapshot(s=>s.docs.forEach(d=>{
     if(!busy[d.id]){state[d.id]={...d.data()};paint(d.id)}}),()=>{});
