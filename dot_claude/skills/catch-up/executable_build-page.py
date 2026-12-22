@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Build the catch-up page from a JSON file.
+
+Usage: build-page.py <data.json> <out.html>
+
+The script owns the order, the day counts and the escaping. The input format
+is in SKILL.md. Bad input stops the build with a message.
+"""
+import hashlib
+import json
+import math
+import sys
+from datetime import date
+from html import escape
+
+KEYS = {"title", "detail", "ball", "due", "since", "new", "links", "command",
+        "key", "from", "updated", "activity"}
+SHOWN = 8  # A longer list keeps the rest behind a "more" control.
+
+
+def fail(message):
+    sys.exit(f"build-page: {message}")
+
+
+def check_url(url, where):
+    if not url.startswith("https://"):
+        fail(f"{where}: link is not https: {url}")
+
+
+def check(item, where):
+    if set(item) - KEYS:
+        fail(f"{where}: unknown keys {sorted(set(item) - KEYS)}")
+    if not item.get("title") or not item.get("since"):
+        fail(f"{where}: 'title' and 'since' are required")
+    if item.get("ball", "me") not in ("me", "them"):
+        fail(f"{where}: 'ball' must be 'me' or 'them'")
+    for link in item.get("links", []):
+        check_url(link["url"], where)
+
+
+def place(item, today):
+    """Set the sort rank, the label and the kind of one item."""
+    due, since = item.get("due"), date.fromisoformat(item["since"])
+    waited = max((today - since).days, 0)
+    if item.get("ball") == "them":
+        item.update(rank=(4, -waited), kind="them", day=-waited,
+                    label=f"Waiting {days(waited)} on them")
+        return
+    if not due:
+        label = f"Waiting {days(waited)}" if waited else "New today"
+        item.update(rank=(2, -waited), kind="open", day=-waited, label=label)
+        return
+    left = (date.fromisoformat(due) - today).days
+    if left < 0:
+        item.update(rank=(0, left), kind="late", label=f"{days(-left)} overdue")
+    elif left == 0:
+        item.update(rank=(1, 0), kind="today", label="Due today")
+    else:
+        item.update(rank=(3, left), kind="next", label=f"Due in {days(left)}")
+    item["day"] = left
+
+
+def days(n):
+    return f"{n} day" if n == 1 else f"{n} days"
+
+
+def anchor_of(item):
+    """The id of the item in the database of the page."""
+    return hashlib.sha1((item.get("key") or item["title"]).encode()).hexdigest()[:16]
+
+
+def row(item):
+    links = " ".join(
+        f'<a href="{escape(l["url"])}">{escape(l["label"])}</a>'
+        for l in item.get("links", []))
+    new = ' <mark>New</mark>' if item.get("new") else ""
+    if item.get("command"):
+        links += f' <code>{escape(item["command"])}</code>'
+    return (f'<li class="{item["kind"]}"{" data-new" if item.get("new") else ""} '
+            f'data-id="{anchor_of(item)}" data-key="{escape(item.get("key") or item["title"])}">'
+            f'<b>{item["label"]}</b><div><h3>{escape(item["title"])}{new}</h3>'
+            f'<p>{escape(item.get("detail", ""))}</p>'
+            f'<p class="links">{links}</p></div></li>')
+
+
+def section(name, note, items, anchor):
+    rows = "".join(row(i) for i in items[:SHOWN])
+    rest = "".join(row(i) for i in items[SHOWN:])
+    if rest:
+        rest = (f"<details><summary>{len(items) - SHOWN} more</summary>"
+                f"<ol>{rest}</ol></details>")
+    return (f'<section id="{anchor}"><header><h2>{escape(name)}</h2>'
+            f'<p>{escape(note)}</p></header><div><ol>{rows}</ol>{rest}</div></section>')
+
+
+def chart(people):
+    """One line for each person. One dot for each item, placed by its day."""
+    all_days = [i["day"] for p in people for i in p["items"]]
+    past = max([-d for d in all_days if d < 0] or [1])
+    ahead = max([d for d in all_days if d > 0] or [1])
+
+    def x(d):
+        if d <= 0:
+            return 78 - 76 * math.sqrt(-d / past)
+        return 78 + 20 * math.sqrt(d / ahead)
+
+    lines = "".join(
+        f'<a href="#p{n}"><span>{escape(p["name"])}</span><i>' + "".join(
+            f'<u class="{i["kind"]}" data-id="{anchor_of(i)}" style="left:{x(i["day"]):.1f}%" '
+            f'title="{escape(i["title"])}: {i["label"]}"></u>'
+            for i in reversed(p["items"])) + "</i></a>"
+        for n, p in enumerate(people))
+    return (f'<div class="chart"><div class="axis"><span></span><i>'
+            f'<em style="left:2%">{days(past)} ago</em>'
+            f'<em class="now" style="left:78%">Today</em></i></div>{lines}</div>')
+
+
+def main():
+    if len(sys.argv) != 3:
+        fail("usage: build-page.py <data.json> <out.html>")
+    with open(sys.argv[1]) as f:
+        data = json.load(f)
+    today = date.fromisoformat(data["today"])
+    people, own = data.get("people", []), data.get("own", [])
+    halfway = data.get("halfway", [])
+    for group in people + [{"name": "own", "items": own}, {"name": "halfway", "items": halfway}]:
+        for item in group["items"]:
+            check(item, f'{group["name"]} / {item.get("title")}')
+            place(item, today)
+        group["items"].sort(key=lambda i: i["rank"])
+    halfway.sort(key=lambda i: i["since"], reverse=True)  # The newest is the easiest to finish.
+    people = sorted((p for p in people if p["items"]),
+                    key=lambda p: (p["items"][0]["rank"], p["name"]))
+
+    body = "".join(section(p["name"], p.get("note", ""), p["items"], f"p{n}")
+                   for n, p in enumerate(people))
+    if halfway:
+        body += section("Left halfway", "Work that a Claude session or a branch "
+                        "did not finish.", halfway, "halfway")
+    if own:
+        body += section("Your own work", "Tickets and pull requests that nobody "
+                        "else asked for.", own, "own")
+    for n in data.get("notices", []):
+        check_url(n["url"], f'notices / {n["title"]}')
+    notices = "".join(
+        f'<li><a href="{escape(n["url"])}">{escape(n["title"])}</a> '
+        f'{escape(n.get("detail", ""))}</li>' for n in data.get("notices", []))
+    if notices:
+        body += ('<section id="notices"><header><h2>Notices</h2><p>From systems, '
+                 f'not people.</p></header><ul>{notices}</ul></section>')
+    gaps = "".join(f"<p>{escape(g)}</p>" for g in data.get("gaps", []))
+    week = today.isocalendar().week
+    title = f"Morning catch-up, {today:%a} {today.day} {today:%b} {today.year}, week {week}"
+    page = PAGE
+    for key, value in {
+        "%TITLE%": title,
+        "%DATE%": f"{today:%A} {today.day} {today:%B}, week {week}",
+        "%SEEN%": str(float(data.get("edits_seen", 0))),
+        "%SINCE%": escape(data["since"]), "%HEAD%": escape(data["headline"]),
+        "%GAPS%": f'<div class="gaps">{gaps}</div>' if gaps else "",
+        "%CHART%": chart(people) if people else "", "%BODY%": body,
+    }.items():
+        page = page.replace(key, value)
+    with open(sys.argv[2], "w") as f:
+        f.write(page)
+    print(f"{len(people)} people, {sum(len(p['items']) for p in people)} items, "
+          f"{len(halfway)} halfway, {len(own)} own\nTitle: {title}")
+
+
+PAGE = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%TITLE%</title>
+<meta name="claude:search" content="A daily morning catch-up page. It groups open requests by the person who is waiting, most urgent person first, with a dot chart of overdue and upcoming items and links to each source. Also known as a daily brief or stakeholder digest.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f2f2ee);--soft:light-dark(#5a5a56,#b3b3ac);--slab:light-dark(#d8d8d4,#2c2c2a);--line:light-dark(#c4c4bf,#454541);--hot:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit;text-underline-offset:3px}a:focus-visible,button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.top,main{padding:clamp(24px,4vw,56px) max(5vw,16px)}.top{background:var(--slab)}
+.top>*,main>*{max-width:1180px;margin-inline:auto}
+.top>p{margin-block:0;color:var(--soft)}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.08;font-weight:500;letter-spacing:-.02em;margin-block:10px 28px;text-wrap:balance}
+.gaps{background:var(--hot);color:#111;padding:10px 14px;margin-bottom:24px}.gaps p{margin:0}
+.chart a,.axis{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:16px;align-items:center;min-height:32px;text-decoration:none}
+.chart a{border-top:1px solid var(--line)}.chart a:hover span{text-decoration:underline}
+.chart span{font-weight:500;overflow-wrap:anywhere;line-height:1.2}
+.chart i{position:relative;min-height:32px;align-self:stretch;font-style:normal}
+.chart i::after{content:"";position:absolute;left:78%;top:0;bottom:-1px;border-left:2px solid var(--ink)}
+.axis i::after{top:24px}
+.axis em{position:absolute;font-style:normal;font-size:14px;color:var(--soft);white-space:nowrap}
+.axis .now{transform:translateX(-50%);color:var(--ink);font-weight:600}
+u{position:absolute;z-index:1;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:2px solid var(--ink);background:var(--slab)}
+u.late{background:var(--ink)}u.today{background:var(--hot);width:20px;height:20px;margin:-10px 0 0 -10px}
+u.them,u.next{border-color:var(--soft)}u.them{border-style:dotted}
+.key{font-size:14px;margin-top:14px!important}
+nav{display:flex;gap:8px;margin-bottom:12px}
+button{font:inherit;font-weight:500;min-height:44px;padding:0 16px;border:1px solid var(--ink);background:none;color:inherit;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+section{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:8px 32px;border-top:2px solid var(--ink);padding-block:20px 36px}
+section header p{margin:6px 0 0;color:var(--soft);font-size:15px}
+h2{font-size:26px;line-height:1.1;font-weight:500;letter-spacing:-.01em;margin:0}
+ol,ul{list-style:none;margin:0;padding:0}
+ol li{display:grid;grid-template-columns:132px minmax(0,1fr);gap:16px;padding-block:12px;border-bottom:1px solid var(--line)}
+ol li:first-child{padding-top:2px}ol li:last-child{border:0}
+li b{font-weight:600;font-size:15px;line-height:1.6}
+li.today b{background:var(--hot);color:#111;padding:0 8px;justify-self:start;align-self:start}
+li.open b,li.next b,li.them b{font-weight:400;color:var(--soft)}
+h3{font-size:17px;line-height:1.4;font-weight:600;margin:0}li.them h3{font-weight:400}
+li p{margin:2px 0 0;max-width:68ch}.links a{margin-right:14px;font-size:15px}
+summary{cursor:pointer;min-height:44px;padding-block:10px;font-weight:600}
+mark{background:none;color:inherit;border:1px solid var(--ink);font-size:13px;font-weight:500;padding:0 6px;margin-left:6px;white-space:nowrap}
+code{font-size:14px;overflow-wrap:anywhere}
+.edit{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:2px}
+.edit button{border:0;padding:0;font-size:15px;font-weight:400;color:var(--soft);text-decoration:underline;text-underline-offset:3px}
+.edit button:hover{color:var(--ink)}
+.edit form{display:flex;gap:8px;flex:1 1 100%;max-width:560px}.edit [hidden]{display:none}
+.edit input{font:inherit;flex:1;min-height:44px;padding:0 12px;border:1px solid var(--ink);background:var(--bg);color:var(--ink)}
+.edit form button{border:1px solid var(--ink);padding:0 16px;text-decoration:none;color:var(--ink)}
+.said{flex:1 1 100%;margin:4px 0 0;font-size:15px}.said:empty{display:none}
+li.off h3{text-decoration:line-through;font-weight:400}li.off b,li.off h3{color:var(--soft)}li.off b{background:none!important;padding:0}
+li.off div>p{display:none}u.off{display:none}
+#notices li{padding-block:8px;border-bottom:1px solid var(--line)}
+.new-only li:not([data-new]),.new-only section:not(:has([data-new])){display:none}
+@media(max-width:760px){section{grid-template-columns:minmax(0,1fr)}.chart a,.axis{grid-template-columns:minmax(0,104px) minmax(0,1fr);font-size:14px}}
+@media(max-width:520px){ol li{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style></head><body>
+<div class="top"><p>%DATE%. Covers everything since %SINCE%.</p><h1>%HEAD%</h1>%GAPS%%CHART%
+<p class="key">Solid dots are past their due date. Yellow is due today. Open rings have no due date and show when the person asked. Dotted rings wait on them.</p></div>
+<main><nav><button id="all" aria-pressed="true">Everything</button><button id="new" aria-pressed="false">New since last time</button></nav>%BODY%</main>
+<script>{
+const all=document.getElementById('all'),fresh=document.getElementById('new'),main=document.querySelector('main');
+const show=on=>{main.classList.toggle('new-only',on);fresh.setAttribute('aria-pressed',on);all.setAttribute('aria-pressed',!on)};
+all.addEventListener('click',()=>show(false));fresh.addEventListener('click',()=>show(true));
+
+// The next catch-up reads these edits. It reports the time of the last edit
+// that it used, so an older edit has no effect on this page.
+const SEEN=%SEEN%,state={},busy={},rows={};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const tomorrow=()=>{const d=new Date();d.setDate(d.getDate()+1);
+  return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
+const paint=(id,failed)=>{
+  const r=rows[id],e=state[id]||{};if(!r)return;
+  const off=e.status==='done'||e.status==='later';
+  r.li.classList.toggle('off',off);
+  document.querySelectorAll(`u[data-id="${id}"]`).forEach(u=>u.classList.toggle('off',off));
+  r.done.hidden=r.later.hidden=off;r.undo.hidden=!off;
+  r.note.textContent=e.note?'Change the note':'Tell Claude something';
+  r.said.textContent=failed?'This did not save. Try again.':[e.status==='done'?'Marked as not relevant.':
+    e.status==='later'?'Hidden until '+e.until+'.':'',e.note?'Your note: '+e.note:''].filter(Boolean).join(' ');
+};
+const start=async()=>{
+  const db=window.claude&&claude.use?await claude.use('db'):null;if(!db)return;
+  const edits=db.collection('edits');
+  const save=async(id,change)=>{
+    if(busy[id])return;busy[id]=true;
+    const before=state[id],li=rows[id].li;
+    state[id]={status:'open',note:'',until:null,...before,...change,key:li.dataset.key,
+      title:li.querySelector('h3').firstChild.textContent.trim(),at:Date.now()/1000};
+    paint(id);
+    try{await edits.doc(id).set(state[id])}catch{state[id]=before;paint(id,true)}
+    busy[id]=false;
+  };
+  document.querySelectorAll('li[data-id]').forEach(li=>{
+    const id=li.dataset.id,box=el('div','','edit'),form=el('form'),input=el('input');
+    const r=rows[id]={li,done:el('button','Not relevant'),later:el('button','Hide until tomorrow'),
+      undo:el('button','Undo'),note:el('button','Tell Claude something'),said:el('p','','said')};
+    input.id='note-'+id;input.maxLength=500;input.placeholder='For example: Yashnni took this over';
+    input.setAttribute('aria-label','Note for Claude');
+    form.hidden=true;form.append(input,el('button','Save'));
+    r.said.setAttribute('role','status');
+    r.done.onclick=()=>save(id,{status:'done',until:null});
+    r.later.onclick=()=>save(id,{status:'later',until:tomorrow()});
+    r.undo.onclick=()=>save(id,{status:'open',until:null});
+    r.note.onclick=()=>{form.hidden=!form.hidden;if(!form.hidden){input.value=(state[id]||{}).note||'';input.focus()}};
+    form.onsubmit=e=>{e.preventDefault();form.hidden=true;save(id,{note:input.value.trim()})};
+    box.append(r.done,r.later,r.undo,r.note,form,r.said);li.lastElementChild.append(box);paint(id);
+  });
+  edits.where('at','>',SEEN).onSnapshot(s=>s.docs.forEach(d=>{
+    if(!busy[d.id]){state[d.id]={...d.data()};paint(d.id)}}),()=>{});
+};
+start();
+}</script></body></html>
+"""
+
+if __name__ == "__main__":
+    main()
