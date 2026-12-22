@@ -31,8 +31,8 @@ app:
   - Q | win(youtube) | sh:$HOME/.local/bin/browser space-window YouTube
   - ` | web(none) | sh:$HOME/.local/bin/browser no-space
   - k | KM | Keyboard Maestro
-  - l | gmail | sh:$HOME/.local/bin/browser tab gmail
-  - L | gmail(work) | sh:$HOME/.local/bin/browser tab gmail-work
+  - l | gmail(work) | sh:$HOME/.local/bin/browser tab gmail-work
+  - L | gmail(zaid) | sh:$HOME/.local/bin/browser tab gmail
   - \ | switch | !Cgrave_accent_and_tilde
   - v | chrome | Google Chrome
   - b | telegram | Telegram

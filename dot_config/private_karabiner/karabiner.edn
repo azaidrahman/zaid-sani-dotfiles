@@ -53,7 +53,7 @@
 
 ;; BEGIN HELP-TEXT (auto-generated from config/help-text.yaml)
  :tos {:show-app-help {:noti {:id "org.pqrs.notificaion_message_global_shortcut"
-                              :text "q:web(youtube), Q:win(youtube), w:WA, W:messages, e:obsidian, r:rex, t:ghostty, i:IINA, I:ino, o:todoist(app), p:gchat, \\:switch, s:slack, f:cal, F:alfred, g:iPhone, G:safari, j:jira, k:KM, l:gmail, L:gmail(work), x:mixlet, v:chrome, b:telegram, 0:claude, 1:web(work), 2:web(zaid), 3:web(study), 4:web(research), 9:todoist, `:web(none), ⇧1:win(work), ⇧2:win(zaid), ⇧3:win(study), ⇧4:win(research)\nm:ytm"}}
+                              :text "q:web(youtube), Q:win(youtube), w:WA, W:messages, e:obsidian, r:rex, t:ghostty, i:IINA, I:ino, o:todoist(app), p:gchat, \\:switch, s:slack, f:cal, F:alfred, g:iPhone, G:safari, j:jira, k:KM, l:gmail(work), L:gmail(zaid), x:mixlet, v:chrome, b:telegram, 0:claude, 1:web(work), 2:web(zaid), 3:web(study), 4:web(research), 9:todoist, `:web(none), ⇧1:win(work), ⇧2:win(zaid), ⇧3:win(study), ⇧4:win(research)\nm:ytm"}}
        :clear-app-help {:noti {:id "org.pqrs.notificaion_message_global_shortcut"
                                :text ""}}
        :show-ws-help {:noti {:id "org.pqrs.notificaion_message_workspace"
@@ -137,7 +137,7 @@
     [:!Si [:open "Inoreader"]             :app-launch]
     [:!Sf [:open "/Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app"]:app-launch]
     [:!Sg [:open "Safari"]                :app-launch]
-    [:!Sl "$HOME/.local/bin/browser tab gmail-work":app-launch]
+    [:!Sl "$HOME/.local/bin/browser tab gmail":app-launch]
     [:!S1 "$HOME/.local/bin/browser space-window Work":app-launch]
     [:!S2 "$HOME/.local/bin/browser space-window Zaid":app-launch]
     [:!S3 "$HOME/.local/bin/browser space-window Study":app-launch]
@@ -160,7 +160,7 @@
     [:g [:open "iPhone Mirroring"]        :app-launch]
     [:j [:open "Jira"]                    :app-launch]
     [:k [:open "Keyboard Maestro"]        :app-launch]
-    [:l "$HOME/.local/bin/browser tab gmail":app-launch]
+    [:l "$HOME/.local/bin/browser tab gmail-work":app-launch]
     [:x [:open "Mixlet"]                  :app-launch]
     [:v [:open "Google Chrome"]           :app-launch]
     [:b [:open "Telegram"]                :app-launch]
@@ -476,7 +476,7 @@
     [:!Si [:open "Inoreader"]             :app-launch]
     [:!Sf [:open "/Applications/Alfred 6.app/Contents/Preferences/Alfred Preferences.app"]:app-launch]
     [:!Sg [:open "Safari"]                :app-launch]
-    [:!Sl "$HOME/.local/bin/browser tab gmail-work":app-launch]
+    [:!Sl "$HOME/.local/bin/browser tab gmail":app-launch]
     [:!S1 "$HOME/.local/bin/browser space-window Work":app-launch]
     [:!S2 "$HOME/.local/bin/browser space-window Zaid":app-launch]
     [:!S3 "$HOME/.local/bin/browser space-window Study":app-launch]
@@ -499,7 +499,7 @@
     [:g [:open "iPhone Mirroring"]        :app-launch]
     [:j [:open "Jira"]                    :app-launch]
     [:k [:open "Keyboard Maestro"]        :app-launch]
-    [:l "$HOME/.local/bin/browser tab gmail":app-launch]
+    [:l "$HOME/.local/bin/browser tab gmail-work":app-launch]
     [:x [:open "Mixlet"]                  :app-launch]
     [:v [:open "Google Chrome"]           :app-launch]
     [:b [:open "Telegram"]                :app-launch]

@@ -23,8 +23,8 @@ app	⌥R	⇧4	win(research)	sh:$HOME/.local/bin/browser space-window Research
 app	⌥R	⇧q	win(youtube)	sh:$HOME/.local/bin/browser space-window YouTube
 app	⌥R	`	web(none)	sh:$HOME/.local/bin/browser no-space
 app	⌥R	k	KM	Keyboard Maestro
-app	⌥R	l	gmail	sh:$HOME/.local/bin/browser tab gmail
-app	⌥R	⇧l	gmail(work)	sh:$HOME/.local/bin/browser tab gmail-work
+app	⌥R	l	gmail(work)	sh:$HOME/.local/bin/browser tab gmail-work
+app	⌥R	⇧l	gmail(zaid)	sh:$HOME/.local/bin/browser tab gmail
 app	⌥R	\	switch	!Cgrave_accent_and_tilde
 app	⌥R	v	chrome	Google Chrome
 app	⌥R	b	telegram	Telegram
