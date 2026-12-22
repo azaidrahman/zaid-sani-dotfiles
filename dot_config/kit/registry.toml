@@ -134,6 +134,7 @@ actions = [
 ]
 agents = ["com.zaid.displayctl"]
 apps = ["~/Applications/displayctl.app"]
+alfred = ["com.zaid.displayctl"]
 deployed = [
   "~/Library/LaunchAgents/com.zaid.displayctl.plist",
   "~/.config/displayctl/bin",
@@ -142,6 +143,7 @@ deployed = [
 files = [
   "dot_config/displayctl",
   "dot_local/bin/symlink_displayctl.tmpl",
+  "dot_local/bin/executable_displayctl-alfred",
   "dot_config/zsh/functions/,displayctl",
   "dot_config/private_karabiner/scripts/executable_displayctl-rescue.sh",
   "run_onchange_after_build-displayctl.sh.tmpl",

@@ -1,0 +1,78 @@
+#!/bin/bash
+# displayctl-alfred - The rows of the Alfred keyword "displayctl".
+#
+# Usage:
+#   displayctl-alfred list        Print the rows as JSON for Alfred.
+#   displayctl-alfred do <row>    Run the row that the user selected.
+#
+# The workflow is in the Alfred sync folder, not in this repository. It only
+# runs this script. Text that `do` prints shows as a notification.
+set -uo pipefail
+
+tool="$HOME/.local/bin/displayctl"
+log="$HOME/Library/Logs/displayctl.log"
+target="gui/$(id -u)/com.zaid.displayctl"
+
+# The shell function waits until the agent is gone before it starts a new one.
+# `launchctl kickstart -k` can stop the agent in the middle of a display change.
+agent() {
+	/bin/zsh -fc 'fpath=(~/.config/zsh/functions $fpath); autoload -Uz ,displayctl; ,displayctl "$1"' - "$1" 2>&1
+}
+
+list() {
+	if [[ ! -x $tool ]]; then
+		jq -n '{items: [{title: "displayctl is not on this Mac", valid: false}]}'
+		return
+	fi
+	local displays externals builtin=off agent=stopped
+	displays=$("$tool" list)
+	externals=$(grep -c '^id=[0-9]* external' <<<"$displays")
+	grep -q '^id=[0-9]* built-in' <<<"$displays" && builtin=on
+	launchctl print "$target" >/dev/null 2>&1 && agent=running
+
+	jq -n --arg builtin "$builtin" --arg agent "$agent" --argjson externals "$externals" '
+		"built-in display: \($builtin) · external displays: \($externals)" as $state |
+		{items: [
+			(if $builtin == "off" then
+				{title: "Turn the built-in display on", subtitle: $state, arg: "on"}
+			elif $externals == 0 then
+				{title: "The built-in display is the only screen", subtitle: $state, valid: false}
+			else
+				{title: "Turn the built-in display off", subtitle: $state, arg: "off"}
+			end),
+			(if $agent == "running" then
+				{title: "Restart the agent", subtitle: "agent: running · the built-in display comes on", arg: "restart"},
+				{title: "Stop the agent", subtitle: "agent: running · the built-in display comes on", arg: "stop"}
+			else
+				{title: "Start the agent", subtitle: "agent: stopped · an unplug does not turn the display on", arg: "start"}
+			end),
+			{title: "Open the log", subtitle: "~/Library/Logs/displayctl.log", arg: "log"}
+		] | map(. + {match: "\(.title) displayctl"})}'
+}
+
+run() {
+	case $1 in
+	on | off)
+		# The tool writes its result to stderr. Keep it in the log, and show the
+		# last line only if the change failed.
+		local output
+		if output=$("$tool" "$1" 2>&1); then
+			[[ -z $output ]] || printf '%s\n' "$output" >>"$log"
+		else
+			printf '%s\n' "$output" | tee -a "$log" | tail -1
+		fi
+		;;
+	start | stop | restart) agent "$1" | tail -1 ;;
+	log) open "$log" ;;
+	*) echo "displayctl-alfred: unknown row \"$1\"" ;;
+	esac
+}
+
+case ${1:-} in
+list) list ;;
+do) run "${2:-}" ;;
+*)
+	echo "usage: displayctl-alfred list | do <on|off|start|stop|restart|log>" >&2
+	exit 2
+	;;
+esac
