@@ -284,7 +284,8 @@ def apply(db, path):
     with open(path) as f:
         data = json.load(f)
     today, seen = data["today"], set()
-    first_run = not db.execute("select 1 from items").fetchone()
+    # On the first day, every item is new to the tracker. Keep the given flags.
+    first_run = not db.execute("select 1 from items where first_seen < ?", (today,)).fetchone()
     names = {}
     for place, name, items in groups(data):
         keep = []
@@ -343,7 +344,7 @@ def edits(db, path):
         if not e.get("key") or e.get("at", 0) <= seen:
             continue
         newest = max(newest, e["at"])
-        status = {"done": "done", "later": "snoozed"}.get(e.get("status"), "open")
+        status = {"done": "done", "irrelevant": "done", "later": "snoozed"}.get(e.get("status"), "open")
         db.execute("update items set status = ?, until = ?, closed_at = ? where key = ?"
                    " and status != 'gone'", (status, e.get("until"), int(e["at"]), e["key"]))
         if e.get("note"):
