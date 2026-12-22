@@ -51,6 +51,13 @@ change. It does not make the tool fail to build or fail to start.
   it sets the correct state one time, and it then ignores every monitor that
   comes or goes. `NSApplication.shared` makes the connection. The activation
   policy is `prohibited`, so the agent stays out of the Dock.
+- The agent must also run `NSApplication.run()`, not `CFRunLoopRun()`. We
+  measured this on aqua on 2026-12-22 with two listeners and one change of
+  origin. The listener with `CFRunLoopRun()` got no event. The listener with
+  `NSApplication.run()` got each event. Before this fix, only a wake made the
+  agent look at the monitors, so the panel stayed off after an unplug.
+- The agent also looks at the display list every 3 seconds. A dropped event
+  leaves the user with no screen, so the event is not the only trigger.
 - The install script waits for the label to disappear between the bootout and
   the bootstrap. A bootout returns before the agent stops, and the agent takes a
   moment to turn the display back on first, so an immediate bootstrap fails with

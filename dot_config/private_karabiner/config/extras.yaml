@@ -31,6 +31,7 @@ extras:
 
   # Taps and double-taps
   - ⇪ tap | esc | CapsLock tap = Escape
+  - esc hold | rescue | Escape held for 2 seconds = bring the built-in display back
   - tab hold | ctrl | Tab held = Ctrl, tap = Tab
   - ⌥R ⌥R | time | double-tap Right Option = time HUD
   - ⇧⌥R 2x | timer | double-tap Shift+Right Option = timer HUD

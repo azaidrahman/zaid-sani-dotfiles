@@ -6,7 +6,8 @@
 // The `watch` command runs as an agent. The usual desk has exactly two external
 // displays, and the built-in display is then not necessary. For any other
 // number the agent turns the built-in display on again. The agent decides after
-// a change of the monitors, and again after the Mac wakes.
+// a change of the monitors, and again after the Mac wakes. It also looks at the
+// display list every few seconds, because macOS can drop an event.
 //
 // The agent never turns the display off by itself. When the display should go
 // off, the agent leaves it on, and the menu asks the user. When the agent turns
@@ -231,6 +232,13 @@ struct UserHold {
     }
 }
 
+// True when the poll must start a decision. A new count of externals always needs
+// one. No external at all, while the tool holds the panel off, means that the
+// user has no screen. That needs a decision also when the count did not change.
+func needsLook(externals: Int, lastSeen: Int?, state: BuiltinState) -> Bool {
+    externals != lastSeen || (externals == 0 && state == .offByTool)
+}
+
 // The agent writes this file when it waits for the user. The first line holds
 // the count of externals, and the second line holds the reason for the
 // decision. The menu reads it, asks the user, and removes it. The file lives in
@@ -338,6 +346,10 @@ private func scheduleRetry() {
 // callback. This flag stops the agent from reacting to its own work.
 private var applyingOwnChange = false
 
+// The count of externals at the last look, for the poll. The latch cannot give
+// this count, because the latch stays open while the agent waits for the user.
+private var lastSeenExternals: Int? = nil
+
 private var debounceGeneration = 0
 private var watchDryRun = false
 
@@ -348,6 +360,10 @@ private func evaluate(reason: String) {
     if applyingOwnChange { return }
 
     let externals = externalCount()
+    lastSeenExternals = externals
+    // With no external, a display that the tool holds off is the only screen. An
+    // old count must not stop the agent from turning it on.
+    if externals == 0 && builtinState() == .offByTool { latch.forget() }
     if userHold.waits(externals: externals) {
         log("\(reason): \(externals) external(s), the choice is the user's, leaving the display alone")
         return
@@ -405,6 +421,27 @@ private let reconfigCallback: CGDisplayReconfigurationCallBack = { _, flags, _ i
     scheduleEvaluate(reason: "display change")
 }
 
+// macOS can drop an event, and a dropped event leaves the user with no screen.
+// Thus the agent also looks at the display list at a fixed interval. The
+// interval is longer than the debounce, so a poll does not delay a decision that
+// already waits.
+private let pollInterval: TimeInterval = 3.0
+// If the display does not come on, the agent looks again after this time. This
+// keeps the log short, for example while the lid is closed.
+private let blackRetryInterval: TimeInterval = 30.0
+private var nextBlackLook = Date.distantPast
+
+private func poll() {
+    if applyingOwnChange { return }
+    let externals = externalCount()
+    guard needsLook(externals: externals, lastSeen: lastSeenExternals, state: builtinState()) else { return }
+    if externals == lastSeenExternals {
+        guard Date() >= nextBlackLook else { return }
+        nextBlackLook = Date().addingTimeInterval(blackRetryInterval)
+    }
+    scheduleEvaluate(reason: "poll")
+}
+
 private func installSignalHandlers() {
     // Turn the display back on when the agent stops. Without this an unload
     // would leave the panel off until the next logout.
@@ -452,8 +489,10 @@ private func watch(dryRun: Bool) -> Never {
         log("warning: the SkyLight functions are missing, so no change is possible")
     }
     // A callback for a display change goes only to a process that has a
-    // connection to the window server. AppKit makes that connection. Without
-    // this line the agent gets no event when a monitor comes or goes.
+    // connection to the window server and that reads the events of AppKit.
+    // `NSApplication.shared` makes the connection, and `run()` below reads the
+    // events. With `CFRunLoopRun()` the agent gets no event when a monitor comes
+    // or goes.
     // The policy keeps the agent out of the Dock and out of the menu bar.
     NSApplication.shared.setActivationPolicy(.prohibited)
 
@@ -462,7 +501,8 @@ private func watch(dryRun: Bool) -> Never {
     CGDisplayRegisterReconfigurationCallback(reconfigCallback, nil)
     // Set the correct state at login, before any event arrives.
     evaluate(reason: "start")
-    CFRunLoopRun()
+    Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { _ in poll() }
+    NSApplication.shared.run()
     exit(0)
 }
 
@@ -935,6 +975,18 @@ private func selftest() -> Bool {
     check("hold, same count", hold.waits(externals: 2), true)
     check("hold, new count", hold.waits(externals: 1), false)
     check("hold after a new count", hold.waits(externals: 2), false)
+
+    // The poll finds a monitor change that raised no event. It also finds a
+    // panel that is off with no other screen, at any count.
+    for (externals, lastSeen, state, want) in [
+        (0, 2, BuiltinState.offByTool, true),
+        (2, 2, BuiltinState.offByTool, false),
+        (0, 0, BuiltinState.offByTool, true),
+        (0, 0, BuiltinState.on, false),
+    ] {
+        check("poll at \(externals) external(s), last \(lastSeen), \(state)",
+              needsLook(externals: externals, lastSeen: lastSeen, state: state), want)
+    }
 
     // The agent never turns the display off by itself. After it turns the
     // display back on, it asks only when an external display remains, because

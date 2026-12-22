@@ -163,6 +163,7 @@ extra		⌃⌥R hold	l2 layer	Left Ctrl + Right Option = shortcut layer 2
 extra		⌘⌥R hold	l3 layer	Left Cmd + Right Option = shortcut layer 3
 extra		⇪ hold	hyper	CapsLock held = Hyper layer
 extra		⇪ tap	esc	CapsLock tap = Escape
+extra		esc hold	rescue	Escape held for 2 seconds = bring the built-in display back
 extra		tab hold	ctrl	Tab held = Ctrl, tap = Tab
 extra		⌥R ⌥R	time	double-tap Right Option = time HUD
 extra		⇧⌥R 2x	timer	double-tap Shift+Right Option = timer HUD

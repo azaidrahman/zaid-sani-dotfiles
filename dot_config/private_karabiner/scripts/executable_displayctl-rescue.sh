@@ -1,8 +1,9 @@
 #!/bin/bash
 # displayctl-rescue - Bring the built-in display back when the panel is black.
 #
-# Karabiner runs this script from hyper+shift+escape. That key works with no
-# picture, because Karabiner reads the keyboard below the window server.
+# Karabiner runs this script when you hold escape for 2 seconds, or push
+# hyper+shift+escape. The keys work with no picture, because Karabiner reads the
+# keyboard below the window server.
 #
 # Step 1 asks the tool to turn the display on. Step 2 runs only when the panel
 # does not come back. It stops the agent. The agent turns the display on by

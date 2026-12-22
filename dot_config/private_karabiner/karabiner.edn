@@ -300,7 +300,12 @@
     ;; hyper+shift+escape → emergency: bring the built-in display back.
     ;; The built-in panel can stay off after the dock goes away. This key needs
     ;; no picture, so it works when the screen shows nothing.
-    [:!QWERSescape [:display-rescue]]]}
+    [:!QWERSescape [:display-rescue]]
+    ;; escape, held for 2 seconds → the same emergency action. It is easier to
+    ;; remember when the screen is black. The key still sends escape at once,
+    ;; so a tap has no delay. The WoW profile has the same rule below.
+    ;; If the display is already on, the action changes nothing.
+    [:escape :escape nil {:held [:display-rescue] :params {:held 2000}}]]}
 
   {:des "Volume (Left Option layer)"
    :rules
@@ -465,6 +470,12 @@
     [:!Oopen_bracket  :!CStab]
     [:!Ocomma  :volume_decrement]
     [:!Operiod :volume_increment]]}
+
+  ;; The game can be in front when the screen goes black.
+  {:des "WoW: Escape held brings the built-in display back"
+   :rules
+   [:WoW
+    [:escape :escape nil {:held [:display-rescue] :params {:held 2000}}]]}
 
 ;; BEGIN ALT-LAYER-COPIES (auto-generated from config/app.yaml and config/help-text.yaml)
   {:des "App launcher (Right Option) (WoW)"
