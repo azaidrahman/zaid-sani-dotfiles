@@ -22,6 +22,11 @@ def fail(message):
     sys.exit(f"build-page: {message}")
 
 
+def check_url(url, where):
+    if not url.startswith("https://"):
+        fail(f"{where}: link is not https: {url}")
+
+
 def check(item, where):
     if set(item) - KEYS:
         fail(f"{where}: unknown keys {sorted(set(item) - KEYS)}")
@@ -30,8 +35,7 @@ def check(item, where):
     if item.get("ball", "me") not in ("me", "them"):
         fail(f"{where}: 'ball' must be 'me' or 'them'")
     for link in item.get("links", []):
-        if not link["url"].startswith("https://"):
-            fail(f"{where}: link is not https: {link['url']}")
+        check_url(link["url"], where)
 
 
 def place(item, today):
@@ -136,6 +140,8 @@ def main():
     if own:
         body += section("Your own work", "Tickets and pull requests that nobody "
                         "else asked for.", own, "own")
+    for n in data.get("notices", []):
+        check_url(n["url"], f'notices / {n["title"]}')
     notices = "".join(
         f'<li><a href="{escape(n["url"])}">{escape(n["title"])}</a> '
         f'{escape(n.get("detail", ""))}</li>' for n in data.get("notices", []))
