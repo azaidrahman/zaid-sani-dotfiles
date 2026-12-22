@@ -13,13 +13,19 @@ BROWSER_SPACES="Work Research Zaid YouTube Study"
 #   <name>[@<driver>]|<space>|<URL prefix>
 # A driver finds the tab whose URL starts with the prefix. A line with
 # @<driver> replaces the line without it, for that driver only.
-# Google numbers the accounts in the order of sign-in. In Vivaldi, the
-# personal account is 0 and the work account is 1. A Google URL without an
-# account number opens account 0, so give the number for each Google tab.
+# Google numbers the accounts in the order of sign-in, so the numbers are
+# different on each machine. On onyx, the work account is 0 and the personal
+# account is 1. On aqua, the work account is 1 and the personal account is 0.
+# A Google URL without an account number opens account 0, so give the number
+# for each Google tab.
 # Do not write a company domain here. This repository is public.
-BROWSER_TABS='gchat|Work|https://chat.google.com/u/1
-gmail|Zaid|https://mail.google.com/mail/u/0
-gmail-work|Work|https://mail.google.com/mail/u/1'
+case "$(/usr/sbin/scutil --get LocalHostName 2> /dev/null)" in
+  onyx) google_work=0 google_personal=1 ;;
+  *) google_work=1 google_personal=0 ;;
+esac
+BROWSER_TABS="gchat|Work|https://chat.google.com/u/$google_work
+gmail|Zaid|https://mail.google.com/mail/u/$google_personal
+gmail-work|Work|https://mail.google.com/mail/u/$google_work"
 
 # The Pinboard tag of each space, for "browser bookmarks" (Hyper -). One
 # space on each line: <space>|<Pinboard tag>
