@@ -15,6 +15,8 @@ from html import escape
 
 KEYS = {"title", "detail", "ball", "due", "since", "new", "links", "command",
         "key", "from", "updated", "activity"}
+AREAS = {"Overlap", "Long session", "Setup", "Desktop"}
+MOST_TIPS = 4  # Nobody acts on a longer list.
 SHOWN = 8  # A longer list keeps the rest behind a "more" control.
 
 
@@ -27,11 +29,11 @@ def check_url(url, where):
         fail(f"{where}: link is not https: {url}")
 
 
-def check(item, where):
-    if set(item) - KEYS:
-        fail(f"{where}: unknown keys {sorted(set(item) - KEYS)}")
-    if not item.get("title") or not item.get("since"):
-        fail(f"{where}: 'title' and 'since' are required")
+def check(item, where, extra="since"):
+    if set(item) - KEYS - {extra}:
+        fail(f"{where}: unknown keys {sorted(set(item) - KEYS - {extra})}")
+    if not item.get("title") or not item.get(extra):
+        fail(f"{where}: 'title' and '{extra}' are required")
     if item.get("ball", "me") not in ("me", "them"):
         fail(f"{where}: 'ball' must be 'me' or 'them'")
     for link in item.get("links", []):
@@ -129,6 +131,14 @@ def main():
             place(item, today)
         group["items"].sort(key=lambda i: i["rank"])
     halfway.sort(key=lambda i: i["since"], reverse=True)  # The newest is the easiest to finish.
+    tips = data.get("tips", [])
+    if len(tips) > MOST_TIPS:
+        fail(f"tips: keep the {MOST_TIPS} tips that save the most")
+    for tip in tips:
+        check(tip, f'tips / {tip.get("title")}', "area")
+        if tip["area"] not in AREAS or not str(tip.get("key", "")).startswith("tip:"):
+            fail(f"tips / {tip['title']}: 'area' must be in {sorted(AREAS)}, and 'key' must start with tip:")
+        tip.update(kind="tip", label=tip["area"])
     people = sorted((p for p in people if p["items"]),
                     key=lambda p: (p["items"][0]["rank"], p["name"]))
 
@@ -137,6 +147,9 @@ def main():
     if halfway:
         body += section("Left halfway", "Work that a Claude session or a branch "
                         "did not finish.", halfway, "halfway")
+    if tips:
+        body += section("Work smarter", "From your Claude sessions of the last 7 days.",
+                        tips, "tips")
     if own:
         body += section("Your own work", "Tickets and pull requests that nobody "
                         "else asked for.", own, "own")
@@ -164,7 +177,7 @@ def main():
     with open(sys.argv[2], "w") as f:
         f.write(page)
     print(f"{len(people)} people, {sum(len(p['items']) for p in people)} items, "
-          f"{len(halfway)} halfway, {len(own)} own\nTitle: {title}")
+          f"{len(halfway)} halfway, {len(tips)} tips, {len(own)} own\nTitle: {title}")
 
 
 PAGE = """<!DOCTYPE html>
