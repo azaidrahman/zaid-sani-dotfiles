@@ -214,8 +214,12 @@ first), then upcoming.
 
 ```bash
 ~/.claude/skills/catch-up/tracker.py apply <scratchpad>/catch-up.json
+~/.claude/skills/catch-up/tickets.py <scratchpad>/catch-up.json
 ~/.claude/skills/catch-up/build-page.py <scratchpad>/catch-up.json <scratchpad>/index.html
 ```
+
+`tickets.py` reads the status and the comments of each ticket in `links`. The
+page shows them below the item, so do not repeat them in `detail`.
 
 `apply` saves the items and removes the ones that the user hid. It closes each
 item that is not in the file, so keep the items that are still open.
