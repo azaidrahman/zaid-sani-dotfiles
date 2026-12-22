@@ -74,7 +74,7 @@ jq -n --argjson start "$START" --argjson errors "$errors" --argjson per "$PER_RE
         | join(" ")),
       links: [{label: "\(.repo | split("/")[1]) #\(.id)", url: .link}]};
     ($m[0].data.issues // []) as $mine
-  | {today: $today, since: ($since | strflocaltime("%A %-d %B, %H:%M")),
+  | {today: $today, me: $me, since: ($since | strflocaltime("%A %-d %B, %H:%M")),
      since_unix: $since, slug: ($st[0].slug // null), errors: $errors,
      capped_repos: ([$r[0], $a[0]] | map((.items // []) | group_by(.repo)[]
        | select(length >= $per) | .[0].repo) | unique),
