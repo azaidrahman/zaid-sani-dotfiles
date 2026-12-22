@@ -1,6 +1,6 @@
 ---
 name: catch-up
-description: Use when the user wants to catch up on work in the morning or after time away - "catch me up", "what did I miss", "who is waiting on me", "morning catch-up", "/catch-up". Covers Gmail, Slack, Bitbucket pull requests, Jira tickets, and unfinished Claude sessions. Also use when the user says that an item on the catch-up page is done or not relevant.
+description: Use when the user wants to catch up on work in the morning or after time away - "catch me up", "what did I miss", "who is waiting on me", "morning catch-up", "/catch-up". Covers Gmail, Slack, Bitbucket pull requests, Jira tickets, and unfinished Claude sessions, and gives tips on overlapping or wasteful sessions. Also use when the user says that an item on the catch-up page is done or not relevant.
 ---
 
 # Catch up
@@ -48,7 +48,17 @@ next reads in one message, so that they run at the same time.
 ~/.claude/skills/catch-up/gather.sh > <scratchpad>/catch-up.json
 ```
 
-The output is already in the page format of step 3. The tracker adds the text,
+**Habits.** This takes about 1 second. It measures how the user worked with
+Claude Code in the last 7 days:
+
+```bash
+~/.claude/skills/catch-up/habits.py > <scratchpad>/habits.json
+```
+
+If the tools of the Claude desktop app are available, also call
+`list_sessions` (not archived) and `get_usage` of `ccd_session_mgmt`.
+
+The output of `gather.sh` is already in the page format of step 3. The tracker adds the text,
 the names, and the links that you wrote before. It also has:
 
 - `since` and `since_unix`: the time of the last run, or 3 days ago.
@@ -58,6 +68,7 @@ the names, and the links that you wrote before. It also has:
   request and their last message (`tail`).
 - `worktrees`: branches with work that is not committed, not pushed, or not in
   a pull request.
+- `old_tips`: the tips of the last run, and the tips that the user dismissed.
 - `comments`: the new ticket comments from other people.
 - `errors` and `capped_repos`: sources that failed or are not complete.
 
@@ -114,6 +125,24 @@ branch, the pull request, or the thread. If you cannot check it, say so in the
 `detail`. For a worktree, ignore lock files and temporary checkouts. If a
 session and a worktree are about the same work, make one item.
 
+**Tips.** Write 4 tips at most, and only tips that the numbers support. No tip
+is better than a weak tip. Look for these patterns:
+
+| `area` | Look for |
+|---|---|
+| `Overlap` | Two sessions in `same_ticket` or `same_file` that did the same work. Requests in `first` that the user repeats, for example two status checks on one day. |
+| `Long session` | One session with a large `percent`, many `messages`, and more than one topic. Read its messages before you say this. |
+| `Setup` | Two MCP servers or two skills for one job. Servers with no calls in `mcp_calls`. A high `median_tokens_at_start`. |
+| `Desktop` | Old sessions that are finished, or that wait for an answer. Read the end of each one. If it holds unfinished work, make a `halfway` item for that work. |
+
+Two sessions on one ticket are not always an overlap. A handoff from one to
+the next is normal. `percent` is a share of the tokens, weighted by the usual
+price ratios. It ignores the price of the model, so say "about".
+
+If an old tip is still true, use its `key` again. Do not write a tip that has
+the status `done`. Do not archive a session or change a setting. Only tell the
+user.
+
 An email from Bitbucket or Jira is a pointer, not an item. The pull request or
 the ticket is already in the output of the script.
 
@@ -143,6 +172,12 @@ Edit the output of the script. Do not write it again from the start.
     "detail": "Two files are staged. The session waits for your approval.",
     "since": "2026-12-22", "links": [],
     "command": "cd <cwd> && claude --resume <id>"
+  }],
+  "tips": [{
+    "key": "tip:long-sessions",
+    "area": "Long session",
+    "title": "Start a new session when the ticket changes",
+    "detail": "One session used about 20% of the week and covered two tickets."
   }],
   "notices": [{"title": "...", "detail": "...", "url": "https://..."}],
   "gaps": ["Gmail did not respond, so email is not included."]

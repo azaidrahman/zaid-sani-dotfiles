@@ -197,6 +197,7 @@ def groups(data):
         yield "people", p["name"], p["items"]
     yield "own", None, data.get("own", [])
     yield "halfway", None, data.get("halfway", [])
+    yield "tips", None, data.get("tips", [])
 
 
 def refresh(db):
@@ -210,7 +211,9 @@ def refresh(db):
             fresh[keys(item)[0]] = (place, alias.get(name, name), item)
 
     # A stored item can hold more than one source. Do not show them again.
-    inside = {k for key, r in stored.items() if key in fresh or not is_live(key)
+    # A tip or a halfway item only points to a ticket, so the ticket stays.
+    inside = {k for key, r in stored.items()
+              if r["place"] not in ("tips", "halfway") and (key in fresh or not is_live(key))
               for k in keys(json.loads(r["data"]))[1:]} - {
               key for key in stored if key in fresh}
     out = {"people": {}, "own": [], "halfway": []}
@@ -241,8 +244,8 @@ def refresh(db):
         put(place, name, item)
     failed = set(data.get("errors", []))
     for key, r in stored.items():
-        if key in fresh or r["status"] == "done":
-            continue
+        if key in fresh or r["status"] == "done" or r["place"] == "tips":
+            continue  # Each run writes its tips again.
         item = json.loads(r["data"])
         if not is_live(key):
             put(r["place"], r["person"], item)
@@ -271,6 +274,8 @@ def refresh(db):
             ask("The session continued after the last run", r, item)
         elif key.startswith("branch:") and key not in trees:
             ask("The branch has no unfinished work now", r, item)
+    data["old_tips"] = [{"key": r["key"], "title": json.loads(r["data"])["title"], "status": r["status"]}
+                        for r in stored.values() if r["place"] == "tips"]
     data["edits_seen"] = meta(db, "edits_seen", 0)
     json.dump(data, sys.stdout, indent=1, ensure_ascii=False)
 
@@ -321,7 +326,7 @@ def apply(db, path):
     for s in data.pop("sessions", []):
         db.execute("replace into sessions values (?, ?)", (s["id"], s["mtime"]))
     db.commit()
-    for k in ("worktrees", "recheck"):
+    for k in ("worktrees", "recheck", "old_tips"):
         data.pop(k, None)
     with open(path, "w") as f:
         json.dump(data, f, indent=1, ensure_ascii=False)
