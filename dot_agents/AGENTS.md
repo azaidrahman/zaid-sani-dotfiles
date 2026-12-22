@@ -98,6 +98,10 @@ only the message text, with no comment lines.
 I can edit the file in a tmux popup with `prefix+y`. The popup can also do the
 commit. Thus, the file can change after you write it.
 
+The Claude desktop app has no tmux popup. If the session runs in the desktop
+app, do not tell me to use `prefix+y`. Tell me to run `cdraft` in the Terminal
+panel, in the directory of the repository or worktree. It opens the same editor.
+
 When I approve the commit, do these steps:
 
 1. If the file does not exist, check `git log -1`. If I did the commit in the
@@ -120,8 +124,8 @@ description after the empty line. Include the target branch in your message to
 me, not in the file. The other rules of the message file also apply to this
 file.
 
-I can edit the file in the same tmux popup, with `prefix+y`. Thus, the file
-can change after you write it.
+I can edit the file in the same tmux popup, with `prefix+y`. In the desktop
+app, I use `cdraft`. Thus, the file can change after you write it.
 
 When I approve the pull request, do these steps:
 
