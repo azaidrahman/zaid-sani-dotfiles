@@ -1,0 +1,921 @@
+{
+  "bundleid": "com.zaid.wow-prices.ui",
+  "log": {
+    "level": "warning",
+    "internal": true,
+    "path": "wow-prices.log",
+    "timestamp": true
+  },
+  "variablesconfig": {
+    "words": {
+      "default": "",
+      "src": "args[0]"
+    },
+    "wow_region": {
+      "default": "us",
+      "src": "variable",
+      "scriptenv": true
+    },
+    "wow_realm": {
+      "default": "B",
+      "src": "variable",
+      "scriptenv": true
+    },
+    "wow_faction": {
+      "default": "alliance",
+      "src": "variable",
+      "scriptenv": true
+    }
+  },
+  "window": {
+    "padding": 16,
+    "root": {
+      "id": "root",
+      "type": "view",
+      "layout": "border",
+      "spacing": 14,
+      "events": [
+        {
+          "triggers": "preload",
+          "action": {
+            "type": "script",
+            "src": "scripts/wow-prices-ui",
+            "args": [
+              "search",
+              "{value:search.text}"
+            ]
+          }
+        },
+        {
+          "triggers": "launched",
+          "action": {
+            "type": "script",
+            "src": "scripts/wow-prices-ui",
+            "args": [
+              "refresh"
+            ],
+            "async": true
+          }
+        }
+      ],
+      "shortcuts": [
+        {
+          "shortcut": "↑",
+          "action": {
+            "type": "function",
+            "src": "list",
+            "args": "selectup"
+          }
+        },
+        {
+          "shortcut": "↓",
+          "action": {
+            "type": "function",
+            "src": "list",
+            "args": "selectdown"
+          }
+        },
+        {
+          "shortcut": "⌘↩",
+          "action": {
+            "type": "json",
+            "variables": {
+              "link": "{value:list.selected.bbb}"
+            },
+            "src": {
+              "open": {
+                "type": "url",
+                "src": "{var:link}"
+              },
+              "finish": {}
+            }
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "search",
+          "type": "textfield",
+          "text": "{var:words}",
+          "placeholder": "Search the auction house",
+          "focus": true,
+          "focusring": false,
+          "bordered": false,
+          "background": null,
+          "font": {
+            "size": 24
+          },
+          "textinsets": {
+            "horizontal": 4,
+            "vertical": 4
+          },
+          "constraints": {
+            "region": "top"
+          },
+          "events": [
+            {
+              "triggers": "changed",
+              "action": {
+                "type": "script",
+                "src": "scripts/wow-prices-ui",
+                "args": [
+                  "search",
+                  "{value:search.text}"
+                ]
+              }
+            },
+            {
+              "triggers": "actioned",
+              "action": {
+                "type": "json",
+                "variables": {
+                  "link": "{value:list.selected.umbral}"
+                },
+                "src": {
+                  "open": {
+                    "type": "url",
+                    "src": "{var:link}"
+                  },
+                  "finish": {}
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "list",
+          "type": "dataview",
+          "placeholder": "Getting the auction prices…",
+          "spacing": 2,
+          "constraints": {
+            "region": "left",
+            "size": {
+              "width": 290,
+              "height": 424
+            }
+          },
+          "events": [
+            {
+              "triggers": "changed",
+              "action": {
+                "type": "json",
+                "variables": {
+                  "show": "{value:self.selected.show}"
+                },
+                "src": {
+                  "update": {
+                    "ids": "{var:show}"
+                  }
+                }
+              }
+            },
+            {
+              "triggers": "doubleclicked",
+              "action": {
+                "type": "json",
+                "variables": {
+                  "link": "{value:list.selected.umbral}"
+                },
+                "src": {
+                  "open": {
+                    "type": "url",
+                    "src": "{var:link}"
+                  },
+                  "finish": {}
+                }
+              }
+            }
+          ],
+          "cell": {
+            "height": 34,
+            "init": {
+              "cell.background": null
+            },
+            "selected": {
+              "cell.background": "#8888884d"
+            },
+            "root": {
+              "id": "cell",
+              "type": "view",
+              "layout": "border",
+              "padding": 8,
+              "spacing": 8,
+              "cornerradius": 7,
+              "components": [
+                {
+                  "id": "row_name",
+                  "type": "label",
+                  "text": "",
+                  "font": {
+                    "size": 13,
+                    "weight": "medium"
+                  },
+                  "constraints": {
+                    "region": "centre"
+                  }
+                },
+                {
+                  "id": "row_price",
+                  "type": "label",
+                  "text": "",
+                  "colour": "secondaryLabelColor",
+                  "font": {
+                    "size": 12,
+                    "monospaced": "digits"
+                  },
+                  "textalign": "right",
+                  "constraints": {
+                    "region": "right",
+                    "size": {
+                      "width": 84
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "data": {
+            "type": "basic",
+            "src": []
+          }
+        },
+        {
+          "type": "view",
+          "layout": "border",
+          "padding": 18,
+          "cornerradius": 12,
+          "background": "#88888822",
+          "constraints": {
+            "region": "centre"
+          },
+          "components": [
+            {
+              "type": "view",
+              "layout": "inline",
+              "direction": "vertical",
+              "spacing": 18,
+              "components": [
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 2,
+                  "components": [
+                    {
+                      "id": "name",
+                      "type": "label",
+                      "text": "",
+                      "font": {
+                        "size": 20,
+                        "weight": "bold"
+                      }
+                    },
+                    {
+                      "id": "where",
+                      "type": "label",
+                      "text": "",
+                      "colour": "secondaryLabelColor",
+                      "font": {
+                        "size": 12
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 0,
+                  "components": [
+                    {
+                      "id": "average",
+                      "type": "label",
+                      "text": "",
+                      "font": {
+                        "size": 34,
+                        "weight": "bold",
+                        "monospaced": "digits"
+                      }
+                    },
+                    {
+                      "id": "averagenote",
+                      "type": "label",
+                      "text": "",
+                      "colour": "secondaryLabelColor",
+                      "font": {
+                        "size": 12
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 8,
+                  "components": [
+                    {
+                      "type": "view",
+                      "layout": "inline",
+                      "direction": "horizontal",
+                      "spacing": 8,
+                      "components": [
+                        {
+                          "type": "imageview",
+                          "image": {
+                            "type": "symbol",
+                            "src": "shield.fill",
+                            "size": {
+                              "width": 18
+                            }
+                          },
+                          "contenttintcolour": "systemBlueColor",
+                          "constraints": {
+                            "size": {
+                              "width": 22,
+                              "height": 22
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "text": "Alliance",
+                          "font": {
+                            "size": 13,
+                            "weight": "medium"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 74
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "alliance_bar",
+                          "type": "progress",
+                          "style": "linear",
+                          "thickness": 6,
+                          "colour": "systemBlueColor",
+                          "progress": 0,
+                          "constraints": {
+                            "size": {
+                              "width": 92,
+                              "height": 6
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "alliance_price",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 14,
+                            "weight": "semibold",
+                            "monospaced": "digits"
+                          },
+                          "textalign": "right",
+                          "constraints": {
+                            "size": {
+                              "width": 92
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "alliance_tag",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 10,
+                            "weight": "bold"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 58
+                            },
+                            "position": "centre"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "view",
+                      "layout": "inline",
+                      "direction": "horizontal",
+                      "spacing": 8,
+                      "components": [
+                        {
+                          "type": "imageview",
+                          "image": {
+                            "type": "symbol",
+                            "src": "flame.fill",
+                            "size": {
+                              "width": 18
+                            }
+                          },
+                          "contenttintcolour": "systemRedColor",
+                          "constraints": {
+                            "size": {
+                              "width": 22,
+                              "height": 22
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "text": "Horde",
+                          "font": {
+                            "size": 13,
+                            "weight": "medium"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 74
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "horde_bar",
+                          "type": "progress",
+                          "style": "linear",
+                          "thickness": 6,
+                          "colour": "systemRedColor",
+                          "progress": 0,
+                          "constraints": {
+                            "size": {
+                              "width": 92,
+                              "height": 6
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "horde_price",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 14,
+                            "weight": "semibold",
+                            "monospaced": "digits"
+                          },
+                          "textalign": "right",
+                          "constraints": {
+                            "size": {
+                              "width": 92
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "horde_tag",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 10,
+                            "weight": "bold"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 58
+                            },
+                            "position": "centre"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "view",
+                      "layout": "inline",
+                      "direction": "horizontal",
+                      "spacing": 8,
+                      "components": [
+                        {
+                          "type": "imageview",
+                          "image": {
+                            "type": "symbol",
+                            "src": "sailboat.fill",
+                            "size": {
+                              "width": 18
+                            }
+                          },
+                          "contenttintcolour": "systemYellowColor",
+                          "constraints": {
+                            "size": {
+                              "width": 22,
+                              "height": 22
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "type": "label",
+                          "text": "Blackwater",
+                          "font": {
+                            "size": 13,
+                            "weight": "medium"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 74
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "neutral_bar",
+                          "type": "progress",
+                          "style": "linear",
+                          "thickness": 6,
+                          "colour": "systemYellowColor",
+                          "progress": 0,
+                          "constraints": {
+                            "size": {
+                              "width": 92,
+                              "height": 6
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "neutral_price",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 14,
+                            "weight": "semibold",
+                            "monospaced": "digits"
+                          },
+                          "textalign": "right",
+                          "constraints": {
+                            "size": {
+                              "width": 92
+                            },
+                            "position": "centre"
+                          }
+                        },
+                        {
+                          "id": "neutral_tag",
+                          "type": "label",
+                          "text": "",
+                          "font": {
+                            "size": 10,
+                            "weight": "bold"
+                          },
+                          "constraints": {
+                            "size": {
+                              "width": 58
+                            },
+                            "position": "centre"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 6,
+                  "components": [
+                    {
+                      "id": "trendtitle",
+                      "type": "label",
+                      "text": "",
+                      "colour": "tertiaryLabelColor",
+                      "font": {
+                        "size": 10,
+                        "weight": "semibold"
+                      }
+                    },
+                    {
+                      "type": "view",
+                      "layout": "inline",
+                      "direction": "horizontal",
+                      "spacing": 6,
+                      "components": [
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 88
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "day",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "last 24 h",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 88
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "week",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "vs 7-day avg",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 88
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "qty",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "for sale",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 88
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "sold",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "sold a day",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "view",
+                  "layout": "inline",
+                  "direction": "vertical",
+                  "spacing": 6,
+                  "components": [
+                    {
+                      "type": "label",
+                      "text": "IF YOU SELL IT",
+                      "colour": "tertiaryLabelColor",
+                      "font": {
+                        "size": 10,
+                        "weight": "semibold"
+                      }
+                    },
+                    {
+                      "type": "view",
+                      "layout": "inline",
+                      "direction": "horizontal",
+                      "spacing": 6,
+                      "components": [
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 130
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "sells",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "estimate",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 100
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "days",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "days of supply",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "view",
+                          "layout": "inline",
+                          "direction": "vertical",
+                          "spacing": 1,
+                          "constraints": {
+                            "size": {
+                              "width": 110
+                            }
+                          },
+                          "components": [
+                            {
+                              "id": "rate",
+                              "type": "label",
+                              "text": "–",
+                              "font": {
+                                "size": 17,
+                                "weight": "semibold",
+                                "monospaced": "digits"
+                              }
+                            },
+                            {
+                              "type": "label",
+                              "text": "of listings sell",
+                              "colour": "secondaryLabelColor",
+                              "font": {
+                                "size": 11
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "id": "detail",
+              "hidden": true,
+              "constraints": {
+                "region": "top"
+              }
+            }
+          ]
+        },
+        {
+          "type": "view",
+          "layout": "border",
+          "spacing": 8,
+          "constraints": {
+            "region": "bottom"
+          },
+          "components": [
+            {
+              "type": "button",
+              "text": "Data by Umbral Market",
+              "bordered": false,
+              "contenttintcolour": "secondaryLabelColor",
+              "font": {
+                "size": 11
+              },
+              "constraints": {
+                "region": "left"
+              },
+              "events": [
+                {
+                  "triggers": "actioned",
+                  "action": {
+                    "type": "json",
+                    "src": {
+                      "open": {
+                        "type": "url",
+                        "src": "https://umbralmarket.com/forever"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "status",
+              "type": "label",
+              "text": "",
+              "colour": "tertiaryLabelColor",
+              "font": {
+                "size": 11
+              },
+              "textalign": "centre",
+              "constraints": {
+                "region": "centre"
+              }
+            },
+            {
+              "type": "label",
+              "text": "↩ Umbral Market   ⌘↩ Booty Bay Broker",
+              "colour": "secondaryLabelColor",
+              "font": {
+                "size": 11
+              },
+              "textalign": "right",
+              "constraints": {
+                "region": "right"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

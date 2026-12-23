@@ -1,0 +1,326 @@
+#!/bin/bash
+# wow-prices-ui - The script of the WoW auction price panel of Alfred.
+#
+# The Alfred keyword "ah" shows the items as a list while the user types. Enter
+# opens the panel with the full data. The panel is in
+# ~/.local/share/wow-prices/wow-prices.alfredui (chezmoi).
+#
+# Usage:
+#   wow-prices-ui rows [words]     Print the rows of the keyword "ah".
+#
+# The other commands are for the panel. Each prints one JSON action, and Alfred
+# UI applies the "update" object to the components with these ids.
+#
+#   wow-prices-ui search [words]   Show the items that contain all the words.
+#                                  With no words, show the most sold items.
+#   wow-prices-ui refresh          Get new prices if the prices are old, then
+#                                  show the result of the last search again.
+#
+# Each realm type has three auction houses: Alliance, Horde and Blackwater. The
+# panel compares the lowest buyout of the three. The average is the mean of
+# these prices. The trend is for the auction house of the player.
+#
+# The tag tells how easy the item is to sell. "Days of supply" is the number for
+# sale in the player's house, divided by the number sold a day. The sale rate is
+# the part of the listings that sell. Umbral Market gets both sale values from
+# TradeSkillMaster. They are averages of the region, so the tag is an estimate:
+#   Sells slow     more than 7 days of supply, or a sale rate less than 20%
+#   Sells fast     less than 3 days of supply, and 1 or more sold a day
+#   Sells steady   all other items
+#
+# The prices come from the public API of Umbral Market. Booty Bay Broker has no
+# public API, and its terms do not permit automated access. Thus the script
+# never reads that site. It only gives the address of the item page to Alfred,
+# and Cmd+Enter opens the page in the browser.
+#
+# The terms of Umbral Market ask for two things: show the credit, and link each
+# item to its page there. Do not remove them from the panel.
+#   https://umbralmarket.com/forever/developers
+#
+# The API publishes each auction house one time each hour. The script gets the
+# full houses and keeps them, so a search is local and the words stay on this
+# Mac.
+#
+# The workflow sets these variables:
+#   wow_region    us or eu
+#   wow_realm     B (PvE), A (PvP), D (Roleplay) or E (Roleplay PvP)
+#   wow_faction   alliance, horde or neutral (Blackwater), the player's house
+set -uo pipefail
+
+# Alfred runs scripts with a minimal PATH.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+region="${wow_region:-us}"
+realm="${wow_realm:-B}"
+faction="${wow_faction:-alliance}"
+api="${WOW_PRICES_API:-https://umbralmarket.com/api/forever/v1}"
+cache="${WOW_PRICES_CACHE:-$HOME/Library/Caches/com.zaid.wow-prices}"
+# One line for each item, the most sold first: the name in lowercase, a tab,
+# then the JSON of the item. awk finds the lines faster than jq can.
+index="$cache/$region-$realm-$faction.tsv"
+last="$cache/last-search"
+lock="$cache/lock"
+failed="$cache/failed"
+max_age=3600
+
+# True if the file exists and is less than $2 seconds old.
+is_fresh() {
+	[[ -e $1 ]] && (($(date +%s) - $(stat -f %m "$1") < $2))
+}
+
+get() {
+	curl -fsS --compressed --max-time 20 -A "alfred-wow-prices/1.0" "$api/$1"
+}
+
+# Get the prices and the history, and write the index.
+fetch() {
+	local tmp house side
+	tmp=$(mktemp -d "$cache/tmp.XXXXXX") || return 1
+	# shellcheck disable=SC2064
+	trap "rm -rf '$tmp'" RETURN
+	for side in alliance horde neutral; do
+		get "items?region=$region&set=$realm&faction=$side" >"$tmp/$side" || return 1
+	done
+	house=$(jq -er .house "$tmp/$faction") || return 1
+	# The history is an extra. Without it, the panel shows no 7-day change.
+	get "history?region=$region&house=$house" >"$tmp/history" &&
+		jq -e .items "$tmp/history" >/dev/null 2>&1 || echo '{"items": {}}' >"$tmp/history"
+
+	jq -nr --arg home "$faction" --slurpfile h "$tmp/history" \
+		--slurpfile a "$tmp/alliance" --slurpfile o "$tmp/horde" --slurpfile n "$tmp/neutral" '
+		def rows($side): .fields as $f
+			| .rows[] | [$f, .] | transpose | map({key: .[0], value: .[1]}) | from_entries
+			| . + {side: $side};
+		{alliance: $a[0], horde: $o[0], neutral: $n[0]} as $houses
+		# The last day of the history is today. Compare with the 7 days before it.
+		| ($h[0].items | map_values([.[-8:-1][] | select(. != null) | .[1]]
+			| if length < 3 then null else add / length end)) as $avg
+		# The sale values are for all variants of an item ("of the Bear"), so count
+		# all variants that are for sale.
+		| (reduce ($houses[$home] | rows($home)) as $r ({}; .[$r.id | tostring] += $r.qty)) as $supply
+		| [[$houses | to_entries[] | .key as $side | .value | rows($side)]
+			| group_by([.id, .bkey, .sfx])[]
+			| (map(select(.side == $home))[0]) as $own
+			| ($own // .[0]) as $any
+			| {
+				key: "\($any.id)|\($any.bkey)|\($any.sfx)",
+				id: $any.id, q: $any.q, ts: $houses[$home].ts, label: $houses[$home].label,
+				ilvl: (if $any.bkey == "" then null else $any.ilvl end),
+				sold: ($any.sold_per_day // 0), rate: $any.sale_rate,
+				supply: ($supply[$any.id | tostring] // 0),
+				name: ([$any.name, $any.sfx] | map(select(. != null and . != "")) | join(" ")),
+				base: $any.name,
+				prices: (map({key: .side, value: .minp}) | from_entries),
+				own: (if $own == null then null else {
+					qty: $own.qty, day: $own.chg24,
+					week: ((if $own.bkey == "" then $avg[$own.id | tostring] else null end) as $w
+						| if ($w // 0) > 0 then ($own.mkt / $w - 1) * 100 else null end)
+				} end)
+			}]
+		| sort_by(-.sold, .name)[]
+		| (.name | ascii_downcase | gsub("\t"; " ")) + "\t" + tojson' >"$tmp/out" || return 1
+	[[ -s $tmp/out ]] || return 1
+	mv "$tmp/out" "$index"
+}
+
+# Show one message in the place of the item.
+message() {
+	jq -cn --arg t "$1" --arg s "$2" '{update: {ids: {
+		list: {placeholder: $t, data: {type: "basic", src: []}},
+		status: {text: $s}, detail: {hidden: true}}}}'
+}
+
+# The jq functions that the list and the panel share.
+# shellcheck disable=SC2016
+defs='		def pad: tostring | if length < 2 then "0" + . else . end;
+		def commas: tostring | [while(length > 0; .[:-3]) | .[-3:]] | reverse | join(",");
+		def money: (. // 0 | floor) as $c
+			| if $c >= 10000 then "\($c / 10000 | floor | commas)g \($c / 100 % 100 | floor | pad)s"
+				elif $c >= 100 then "\($c / 100 | floor)s \($c % 100 | pad)c"
+				else "\($c)c" end;
+		def change: if . == null then {text: "–", colour: "tertiaryLabelColor"}
+			else (fabs | round) as $n
+				| if $n == 0 then {text: "0%", colour: "labelColor"}
+					elif . > 0 then {text: ("▲ " + (if $n > 999 then "999+" else "\($n)" end) + "%"), colour: "systemGreenColor"}
+					else {text: "▼ \($n)%", colour: "systemRedColor"} end
+			end;
+		def slug: ascii_downcase | gsub("[\u0027\u2019]"; "") | gsub("[^a-z0-9]+"; "-") | gsub("^-|-$"; "");
+		def age: ((now - .) / 60 | floor) as $m
+			| if $m < 60 then "\($m) min ago" elif $m < 2880 then "\($m / 60 | floor) h ago" else "\($m / 1440 | floor) days ago" end;
+		# The colours that the game uses for the quality of an item.
+		def quality: {"0": "#9d9d9d", "2": "#1eff00", "3": "#3d8bff", "4": "#b65cff", "5": "#ff8000", "6": "#e6cc80", "7": "#00ccff"}[tostring] // "labelColor";
+		def names: {alliance: "Alliance", horde: "Horde", neutral: "Blackwater"};
+		def days: if .sold > 0 and .supply > 0 then .supply / .sold else null end;
+		def sells($days): (if .sold == 0 or .rate == null then {text: "No sales data", colour: "tertiaryLabelColor"}
+				elif ($days // 0) > 7 or .rate < 0.2 then {text: "Sells slow", colour: "systemRedColor"}
+				elif $days == null then {text: "None listed", colour: "labelColor"}
+				elif $days < 3 and .sold >= 1 then {text: "Sells fast", colour: "systemGreenColor"}
+				else {text: "Sells steady", colour: "systemYellowColor"} end);
+'
+
+# Print the JSON lines of the items that contain all the words.
+matches() {
+	# Exact names first, then names that start with the text, then the others.
+	LC_ALL=C WORDS="$1" awk -F '\t' '
+		BEGIN {
+			text = tolower(ENVIRON["WORDS"])
+			gsub(/^[ \t]+|[ \t]+$/, "", text); gsub(/[ \t]+/, " ", text)
+			n = split(text, words, " "); max = 40
+		}
+		{
+			for (i = 1; i <= n; i++) if (!index($1, words[i])) next
+			rank = n == 0 || $1 == text ? 0 : index($1, text) == 1 ? 1 : 2
+			if (++count[rank] <= max) line[rank, count[rank]] = substr($0, length($1) + 2)
+			if (n == 0 && count[0] == max) exit
+		}
+		END {
+			for (rank = 0; rank < 3; rank++)
+				for (i = 1; i <= count[rank] && i <= max && shown < max; i++) { print line[rank, i]; shown++ }
+		}' "$index"
+}
+
+search() {
+	local query="$1"
+	mkdir -p "$cache"
+	printf '%s' "$query" >"$last"
+	if [[ ! -s $index ]]; then
+		message "Getting the auction prices…" "This takes a few seconds"
+		return
+	fi
+	matches "$query" | jq -sc --arg q "$query" --arg faction "$faction" --arg region "$region" "$defs"'
+		names as $names
+
+		| def detail:
+			.prices as $p | ($p | [.[]] | min) as $low | ($p | [.[]] | max) as $high
+			| ($p | length) as $n
+			| days as $days
+			| {
+				detail: {hidden: false},
+				name: {text: .name, colour: (.q | quality)},
+				where: {text: ("\($region | ascii_upcase) \(.label)" + (if .ilvl then " · item level \(.ilvl)" else "" end))},
+				average: {text: ($p | [.[]] | add / length | money)},
+				averagenote: {text: (if $n == 1 then "only 1 auction house has it" else "average of \($n) auction houses" end)},
+				trendtitle: {text: "YOUR AUCTION HOUSE · \($names[$faction] | ascii_upcase)"},
+				day: (.own.day | change), week: (.own.week | change),
+				qty: {text: (.own.qty // 0 | commas)},
+				sold: {text: (if .sold >= 1 then "~\(.sold | round | commas)" else "under 1" end)},
+				sells: sells($days),
+				days: {text: (if $days == null then "–" elif $days > 99 then "99+"
+					elif $days < 10 then ($days * 10 | round / 10 | tostring) else ($days | round | tostring) end)},
+				rate: {text: (if .rate == null then "–" else "\(.rate * 100 | round)%" end)}
+			}
+			+ ([$names | keys[] | . as $side | $p[$side] as $v
+				| {
+					"\($side)_price": (if $v == null then {text: "none", colour: "tertiaryLabelColor"} else {text: ($v | money), colour: "labelColor"} end),
+					"\($side)_bar": {progress: (if $v == null then 0 else $v / $high end)},
+					"\($side)_tag": (if $v == null or $n == 1 or $low == $high then {text: ""}
+						elif $v == $low then {text: "LOWEST", colour: "systemGreenColor"}
+						elif $v == $high then {text: "HIGHEST", colour: "systemOrangeColor"}
+						else {text: ""} end)
+				}] | add);
+
+		if . == [] then
+			{update: {ids: {
+				list: {placeholder: "No \"\($q)\" for sale", data: {type: "basic", src: []}},
+				status: {text: ""}, detail: {hidden: true}}}}
+		else
+			(.[0].ts | age) as $age
+			| {update: {ids: ({
+				status: {text: "Prices from \($age)"},
+				list: {
+					select: .[0].key,
+					data: {type: "basic", src: map({
+						uid: .key,
+						"row_name.text": .name,
+						"row_name.colour": (.q | quality),
+						"row_price.text": (.prices | [.[]] | add / length | money),
+						umbral: "https://umbralmarket.com/forever/item/\(.id)",
+						bbb: "https://bootybaybroker.com/forever/item/\(.id)/\(.base | slug)",
+						show: detail
+					})}
+				}
+			} + (.[0] | detail))}}
+		end'
+}
+
+# Get new prices in the background. If the server does not answer, wait one
+# minute before the next try, because Alfred runs "rows" for each key.
+refresh_later() {
+	is_fresh "$index" "$max_age" || is_fresh "$failed" 60 || is_fresh "$lock" 120 ||
+		("$0" refresh >/dev/null 2>&1 &)
+}
+
+rows() {
+	local query="$1"
+	mkdir -p "$cache"
+	refresh_later
+	if [[ ! -s $index ]]; then
+		if is_fresh "$failed" 60; then
+			jq -cn '{rerun: 5, items: [{title: "Could not get the auction prices", subtitle: "Umbral Market did not answer. The next try is in a minute.", valid: false}]}'
+		else
+			jq -cn '{rerun: 0.5, items: [{title: "Getting the auction prices…", subtitle: "This takes about 10 seconds", valid: false}]}'
+		fi
+		return
+	fi
+	{ [[ -z ${query//[[:space:]]/} ]] || matches "$query"; } |
+		jq -sc --arg q "$query" --arg faction "$faction" "$defs"'
+		{
+			title: "Data by Umbral Market", subtitle: "Open umbralmarket.com/forever",
+			arg: "https://umbralmarket.com/forever", variables: {target: "url"}
+		} as $credit
+		| {skipknowledge: true, items: (
+			if ($q | test("^\\s*$")) then
+				[{title: "Type the name of an item", subtitle: "Or press ↩ to see the most sold items", arg: ""}]
+			elif . == [] then
+				[{title: "✗ No \"\($q)\" for sale", subtitle: "No auction house has an item with this name now", valid: false}]
+			else
+				# Alfred shows 9 rows. Keep the last one for the credit.
+				.[:8] | map(
+					.prices as $p
+					| {
+						title: "\(.name)  ·  \($p | [.[]] | add / length | money) avg",
+						subtitle: ((if .own then "✓ \(.own.qty | commas) for sale · \(sells(days).text)"
+							else "✗ None in \(names[$faction]), only in \([$p | keys[] | names[.]] | join(" and "))" end)
+							+ " · ↩ show full"),
+						arg: .name,
+						autocomplete: .name,
+						mods: {cmd: {
+							arg: "https://bootybaybroker.com/forever/item/\(.id)/\(.base | slug)",
+							subtitle: "Open in Booty Bay Broker",
+							variables: {target: "url"}
+						}}
+					})
+			end + [$credit])}'
+}
+
+refresh() {
+	mkdir -p "$cache"
+	if ! is_fresh "$index" "$max_age"; then
+		# A lock that is older than 2 minutes is from a run that stopped.
+		is_fresh "$lock" 120 || rmdir "$lock" 2>/dev/null
+		if mkdir "$lock" 2>/dev/null; then
+			if fetch 2>/dev/null; then rm -f "$failed"; else echo failed >"$failed"; fi
+			rmdir "$lock"
+		else
+			while [[ -d $lock ]] && is_fresh "$lock" 120; do sleep 0.5; done
+		fi
+		if [[ ! -s $index ]]; then
+			message "Could not get the auction prices" "Umbral Market did not answer. Open the panel again in a minute."
+			return
+		fi
+		search "$(cat "$last" 2>/dev/null)"
+	else
+		# Alfred UI needs JSON from each script, also if there is no change.
+		echo '{}'
+	fi
+}
+
+case "${1:-}" in
+rows) rows "${2:-}" ;;
+search) search "${2:-}" ;;
+refresh) refresh ;;
+*)
+	echo "usage: wow-prices-ui rows [words] | search [words] | refresh" >&2
+	exit 2
+	;;
+esac
