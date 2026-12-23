@@ -14,6 +14,10 @@
 #   keys       the keys that start the program, for the "What you can use" page
 #              and removal. Each is a layer (hyper, app, l1, l2, l3), then the
 #              other keys, for example "hyper shift r".
+#   start      the command that starts the program from the "What you can use"
+#              page. A shell runs it. Use it for a program with no Alfred
+#              keyword that needs no text and no terminal. A program that stays
+#              open must not hold the output, so add >/dev/null 2>&1.
 #   files      chezmoi source paths, for removal. A directory covers its files.
 #              Each path has one member only: "kit check" fails if two members
 #              hold the same path.
@@ -221,6 +225,7 @@ deployed = ["~/Library/LaunchAgents/com.zaid.filmtrest-bridge.plist"]
 name = "karabiner"
 about = "The Karabiner keys, the layers, the HUDs and the key scripts"
 keys = ["hyper shift /"]
+start = "~/.config/karabiner/scripts/show-key-search.sh >/dev/null 2>&1"
 icon = "/Applications/Karabiner-Elements.app"
 actions = [
   "Open the settings of Karabiner-Elements | open -a Karabiner-Elements",
@@ -468,6 +473,7 @@ files = ["dot_local/share/userscripts/scrobbler-refresh.user.js"]
 [[member]]
 name = "awake"
 about = "Keep the Mac awake, and show a badge"
+start = "~/.local/bin/awake"
 files = ["dot_local/bin/executable_awake"]
 
 [[member]]

@@ -4,7 +4,7 @@
 The list has four pages. The text that the user types selects the page:
 
     (any text)       all members. The text is a filter.
-    use:             the programs that you can start, and how to start each one
+    use:             the programs that you can start. Enter starts the program
     all:             the question before kit stops all members
     <member>:        one member: its switch, its actions, its workflows, its files
 """
@@ -105,24 +105,30 @@ def key_text(key: str) -> str:
     return " + ".join([LAYERS.get(layer, layer), *(word.capitalize() for word in rest)])
 
 
+def _script(member) -> bool:
+    """Tell if the member has a command with its own name."""
+    path = f"dot_local/bin/executable_{member.name}"
+    return not member.core and bool({path, f"{path}.tmpl"} & set(member.files))
+
+
 def uses(kit, look) -> list[tuple]:
-    """Return (member, state, how, keyword) for each program that you can start.
+    """Return (member, state, how, keywords) for each program that you can start.
 
     how tells the ways to start it: its keys and its Alfred keywords. If it has
     none of these, how gives the terminal command with the name of the member.
-    A member that only runs in the background is not in the result. keyword is
-    the first Alfred keyword, or None.
+    A member that only runs in the background is not in the result. keywords
+    is a list of (bundle ID, keyword).
     """
     found = []
     engine = None
     for member, row in zip(kit.members, kit.rows()):
         if row[1] == "absent":
             continue
-        keywords = [word for bundle_id in member.alfred for word in look.alfred_keywords(bundle_id)]
+        keywords = [(bundle_id, word) for bundle_id in member.alfred
+                    for word in look.alfred_keywords(bundle_id)]
         ways = [key_text(key) for key in member.keys]
-        ways += [f"Alfred: {word}" for word in keywords]
-        script = f"dot_local/bin/executable_{member.name}"
-        if not ways and not member.core and {script, f"{script}.tmpl"} & set(member.files):
+        ways += [f"Alfred: {word}" for _, word in keywords]
+        if not ways and _script(member):
             ways = [f"terminal: {member.name}"]
         if not ways:
             continue
@@ -132,19 +138,37 @@ def uses(kit, look) -> list[tuple]:
                 engine = look.is_running(MACRO_ENGINE)
             if not engine:
                 how = f"⚠️ the key needs Keyboard Maestro, which is not running · {how}"
-        found.append((member, row[1], how, keywords[0] if keywords else None))
+        found.append((member, row[1], how, keywords))
     return found
+
+
+def _starts(member, keywords: list[tuple[str, str]], look) -> list[tuple]:
+    """Return (name, what Enter does, arg) for each row of a program on the `use:` page."""
+    if member.start:
+        return [(member.name, "↩ start", f"start:{member.name}")]
+    if not keywords:
+        if _script(member):
+            return [(member.name, "↩ copy the command", f"copy:{member.name}")]
+        return [(member.name, "use the key", None)]
+    rows = []
+    for bundle_id, word in keywords:
+        name = member.name if len(keywords) == 1 else f"{member.name} ({word})"
+        if trigger := look.alfred_trigger(bundle_id, word):
+            rows.append((name, "↩ start", f"run:{bundle_id}:{trigger}"))
+        else:
+            rows.append((name, "↩ open", f"kw:{word}"))
+    return rows
 
 
 def _uses(kit, words: str, look) -> list[dict]:
     rows = []
-    for member, state, how, keyword in uses(kit, look):
+    for member, state, how, keywords in uses(kit, look):
         if words not in f"{member.name} {member.about} {how}".lower():
             continue
         off = "🔴 off · " if state == "off" else ""
-        rows.append(_row(f"{member.name}: {member.about}", off + how,
-                         f"kw:{keyword}" if keyword else None, member.name,
-                         member_icon(member, look)))
+        for name, enter, arg in _starts(member, keywords, look):
+            rows.append(_row(f"{name}: {member.about}", f"{off}{enter} · {how}", arg,
+                             member.name, member_icon(member, look)))
     return rows or [_row(f"No program matches “{words}”", "Change the text")]
 
 
@@ -158,7 +182,7 @@ def _members(kit, words: str, look) -> list[dict]:
     # Show the members that are off first, because they are the exception.
     # Show the core members last, because the list cannot switch them.
     states.sort(key=lambda pair: (pair[0].core, pair[1] != "off"))
-    use = _row("What you can use", "↩ show each program and how to start it", page=USE,
+    use = _row("What you can use", "↩ show each program, and start it", page=USE,
                icon=_image(USE_IMAGE))
     rows = [head, use] if not words else []
     for member, state in states:
@@ -202,7 +226,9 @@ def items(kit, query: str, look, repo: Path) -> dict:
 
     look reads the Mac: is_running(process) tells if a process runs, member_image(name) gives
     the image of a member or None, alfred_keywords(bundle_id) gives the
-    keywords of a workflow, and alfred_icon(bundle_id) gives its icon or None.
+    keywords of a workflow, alfred_trigger(bundle_id, keyword) gives the
+    trigger that does the same as the keyword or None, and
+    alfred_icon(bundle_id) gives the icon of the workflow or None.
     """
     page, colon, rest = query.partition(":")
     words = rest.strip().lower()
@@ -232,6 +258,18 @@ def do(kit, arg: str, repo: Path) -> list[str]:
         failures = []
         kit._attempt(failures, name, system.run_action, split_action(member.actions[int(index)])[1])
         return failures
+    elif verb == "start":
+        member = next(m for m in kit.members if m.name == rest)
+        failures = []
+        kit._attempt(failures, rest, system.run_action, member.start)
+        return failures
+    elif verb == "run":
+        failures = []
+        kit._attempt(failures, rest, system.alfred_run, *rest.split(":"))
+        return failures
+    elif verb == "copy":
+        system.copy(rest)
+        return []
     elif verb == "kw":
         system.alfred_search(f"{rest} ")
         return []

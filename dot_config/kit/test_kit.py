@@ -54,6 +54,15 @@ class FakeSystem:
     def alfred_keywords(self, bundle_id):
         return ["gm"]
 
+    def alfred_trigger(self, bundle_id, keyword):
+        return "go" if bundle_id == "com.zaid.shot" else None
+
+    def alfred_run(self, bundle_id, trigger):
+        self._call("alfred_run", bundle_id, trigger)
+
+    def copy(self, text):
+        self._call("copy", text)
+
     def is_running(self, process):
         return False
 
@@ -497,6 +506,7 @@ def alfred_kit(tmp_path, fail=None):
         kit.Member(name="git-sign", about="Sign commits", core=True),
         kit.Member(name="game", about="Game keys", agents=["com.zaid.game"],
                    alfred=["com.zaid.game"], files=["dot_config/game"],
+                   start="game --go",
                    actions=["Open the log | open ~/game.log"]),
         kit.Member(name="other", about="Not here", agents=["com.zaid.other"]),
         kit.Member(name="tabs", about="Find tabs"),
@@ -558,6 +568,9 @@ def test_the_use_page_tells_how_to_start_each_program(tmp_path):
         kit.Member(name="game", about="Keys", keys=["hyper shift r"], alfred=["com.zaid.game"]),
         kit.Member(name="snap", about="Shot", keys=["hyper d"], files=[macro]),
         kit.Member(name="clip", about="Copy", files=["dot_local/bin/executable_clip.tmpl"]),
+        kit.Member(name="shot", about="Grab", alfred=["com.zaid.shot"]),
+        kit.Member(name="two", about="Both", alfred=["com.zaid.shot", "com.zaid.game"]),
+        kit.Member(name="wake", about="Wake", start="wake now", files=["dot_local/bin/executable_wake"]),
         # These have no way to start: a core script, a helper, and an absent agent.
         kit.Member(name="sign", about="Sign", core=True, files=["dot_local/bin/executable_sign"]),
         kit.Member(name="lib", about="Help", files=["dot_local/bin/executable_lib-run"]),
@@ -567,10 +580,31 @@ def test_the_use_page_tells_how_to_start_each_program(tmp_path):
     k.state.set_off("clip")
     found = alfred.items(k, "use:", k.system, Path("/repo"))["items"]
     assert [(row["title"], row["subtitle"], row.get("arg")) for row in found] == [
-        ("game: Keys", "Caps Lock + Shift + R · Alfred: gm", "kw:gm"),
-        ("snap: Shot", "⚠️ the key needs Keyboard Maestro, which is not running · Caps Lock + D", None),
-        ("clip: Copy", "🔴 off · terminal: clip", None),
+        ("game: Keys", "↩ open · Caps Lock + Shift + R · Alfred: gm", "kw:gm"),
+        ("snap: Shot", "use the key · ⚠️ the key needs Keyboard Maestro, which is not running · Caps Lock + D", None),
+        ("clip: Copy", "🔴 off · ↩ copy the command · terminal: clip", "copy:clip"),
+        ("shot: Grab", "↩ start · Alfred: gm", "run:com.zaid.shot:go"),
+        ("two (gm): Both", "↩ start · Alfred: gm · Alfred: gm", "run:com.zaid.shot:go"),
+        ("two (gm): Both", "↩ open · Alfred: gm · Alfred: gm", "kw:gm"),
+        ("wake: Wake", "↩ start · terminal: wake", "start:wake"),
     ]
+
+
+def test_a_trigger_must_do_the_same_as_the_keyword():
+    def workflow(text, target):
+        return {
+            "objects": [
+                {"uid": "k", "type": "alfred.workflow.input.keyword",
+                 "config": {"keyword": "snap", "argumenttype": text}},
+                {"uid": "t", "type": "alfred.workflow.trigger.external",
+                 "config": {"triggerid": "go"}},
+            ],
+            "connections": {"k": [{"destinationuid": "run"}], "t": [{"destinationuid": target}]},
+        }
+
+    assert kit.same_trigger(workflow(2, "run"), "snap") == "go"
+    assert kit.same_trigger(workflow(2, "other"), "snap") is None
+    assert kit.same_trigger(workflow(0, "run"), "snap") is None   # the keyword takes text
 
 
 def test_an_alfred_row_runs_one_command(tmp_path):
@@ -580,6 +614,9 @@ def test_an_alfred_row_runs_one_command(tmp_path):
         ("toggle:game", [("agent_on", "com.zaid.game"), ("alfred_search", "kit ")]),
         ("act:game:0", [("run_action", "open ~/game.log")]),
         ("kw:gm", [("alfred_search", "gm ")]),
+        ("start:game", [("run_action", "game --go")]),
+        ("run:com.zaid.game:go", [("alfred_run", "com.zaid.game", "go")]),
+        ("copy:game", [("copy", "game")]),
         ("show:game", [("reveal", "/repo/dot_config/game")]),
         ("all:off", [("agent_off", "com.zaid.game"), ("alfred_search", "kit ")]),
         ("all:on", [("agent_on", "com.zaid.game"), ("alfred_search", "kit ")]),
