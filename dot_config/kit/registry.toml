@@ -352,6 +352,20 @@ files = [
 ]
 
 [[member]]
+name = "wow-prices"
+about = "Find the price of an item in the WoW Forever auction houses"
+alfred = ["com.zaid.wow-prices"]
+deployed = [
+  "~/Library/Caches/com.zaid.wow-prices",
+  "/Users/Shared/wow-prices.alfredui",
+]
+files = [
+  "dot_local/bin/executable_wow-prices-ui",
+  "dot_local/share/wow-prices",
+  "run_onchange_after_link-wow-prices-alfredui.sh.tmpl",
+]
+
+[[member]]
 name = "browser"
 about = "Send actions to the active browser, and find its tabs and bookmarks"
 keys = ["hyper -", "hyper ="]
