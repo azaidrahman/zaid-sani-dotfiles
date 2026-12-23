@@ -312,6 +312,10 @@ class System:
         image = ICONS_DIR / f"{name}.png"
         return str(image) if image.exists() else None
 
+    def is_running(self, process: str) -> bool:
+        """Return True if a process with this name runs. This is a read."""
+        return self._run("pgrep", "-x", process).returncode == 0
+
     def alfred_icon(self, bundle_id: str) -> str | None:
         """Return the icon of the Alfred workflow with this bundle ID, or None. This is a read."""
         for info in ALFRED_WORKFLOWS.glob("*/info.plist"):
@@ -663,7 +667,7 @@ class Kit:
                  "kit finds only the lines with its path."
                  for t in targets if t.startswith(".local/bin/") and t.count("/") == 2]
         todo += [f"Delete the Alfred workflow {bundle_id} in Alfred" for bundle_id in member.alfred]
-        todo += [f"Delete the Karabiner key {key}" for key in member.keys]
+        todo += [f"Delete the key {key}" for key in member.keys]
         if todo:
             done += ["Fix each line below. Then run chezmoi apply and kit check.", *todo]
         else:
@@ -892,6 +896,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="kit", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("ls", help="list the members, their state, and their kinds")
+    commands.add_parser("use", help="list the programs that you can start, and how")
     commands.add_parser("check", help="find programs that no member lists")
     for command, text in (("off", "stop all members but core, or one member"),
                           ("on", "start all members, or one member")):
@@ -916,6 +921,10 @@ def main(argv: list[str] | None = None) -> int:
         return run_remove(kit, args.name, repo, args.yes, input, sys.stdin.isatty())
     if args.command == "ls":
         print_rows(kit.rows())
+        return 0
+    if args.command == "use":
+        print_rows([(member.name, state, how, member.about)
+                    for member, state, how, _ in alfred.uses(kit, kit.system)])
         return 0
     if args.command == "alfred":
         print(json.dumps(alfred.items(kit, args.query, kit.system, repo)))

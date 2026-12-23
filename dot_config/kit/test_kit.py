@@ -54,6 +54,9 @@ class FakeSystem:
     def alfred_keywords(self, bundle_id):
         return ["gm"]
 
+    def is_running(self, process):
+        return False
+
     def alfred_icon(self, bundle_id):
         return "/workflows/game/icon.png"
 
@@ -366,7 +369,7 @@ def test_remove_archives_the_files_and_lists_what_stays(tmp_path, monkeypatch, c
     assert ".chezmoiignore:1: .config/demo/**/*.log" in lines   # names the directory only
     assert not any(line.startswith((".chezmoiremove", "dot_config/kit/")) for line in lines)
     assert "Delete the Alfred workflow com.zaid.demo in Alfred" in lines
-    assert "Delete the Karabiner key l1 d" in lines
+    assert "Delete the key l1 d" in lines
     assert any(line.startswith("Search the repository for the command demo.") for line in lines)
     assert sys_.calls[0] == ("agent_off", "com.zaid.demo")
     # The plist goes to the Trash before launchd forgets the label.
@@ -514,6 +517,7 @@ def test_the_alfred_list_shows_each_page(tmp_path):
     # The first row asks before it stops all members. Off comes first, and core comes last.
     assert rows("") == [
         ("🟢 kit is on", None, "all:"),
+        ("What you can use", None, "use:"),
         ("🔴 tabs", "toggle:tabs", "tabs:"),
         ("🟢 game", "toggle:game", "game:"),
         ("⚪ other", None, "other:"),
@@ -546,6 +550,27 @@ def test_the_alfred_list_shows_each_page(tmp_path):
     assert rows("")[0] == ("🔴 All members are off", "all:on", None)
     assert rows("game")[0][1] is None
     assert rows("all:")[0][1] == "all:on"
+
+
+def test_the_use_page_tells_how_to_start_each_program(tmp_path):
+    macro = "dot_config/keyboardmaestro/exact_macros/snap.kmmacros"
+    members = [
+        kit.Member(name="game", about="Keys", keys=["hyper shift r"], alfred=["com.zaid.game"]),
+        kit.Member(name="snap", about="Shot", keys=["hyper d"], files=[macro]),
+        kit.Member(name="clip", about="Copy", files=["dot_local/bin/executable_clip.tmpl"]),
+        # These have no way to start: a core script, a helper, and an absent agent.
+        kit.Member(name="sign", about="Sign", core=True, files=["dot_local/bin/executable_sign"]),
+        kit.Member(name="lib", about="Help", files=["dot_local/bin/executable_lib-run"]),
+        kit.Member(name="gone", about="Gone", keys=["l1 w"], agents=["com.zaid.gone"]),
+    ]
+    k = kit.Kit(members, kit.State(tmp_path / "state"), FakeSystem())
+    k.state.set_off("clip")
+    found = alfred.items(k, "use:", k.system, Path("/repo"))["items"]
+    assert [(row["title"], row["subtitle"], row.get("arg")) for row in found] == [
+        ("game: Keys", "Caps Lock + Shift + R · Alfred: gm", "kw:gm"),
+        ("snap: Shot", "⚠️ the key needs Keyboard Maestro, which is not running · Caps Lock + D", None),
+        ("clip: Copy", "🔴 off · terminal: clip", None),
+    ]
 
 
 def test_an_alfred_row_runs_one_command(tmp_path):

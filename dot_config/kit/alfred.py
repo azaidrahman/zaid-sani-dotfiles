@@ -1,9 +1,10 @@
 """The Alfred list of kit.
 
 `items` makes the rows of the list. `do` runs the row that the user selected.
-The list has three pages. The text that the user types selects the page:
+The list has four pages. The text that the user types selects the page:
 
     (any text)       all members. The text is a filter.
+    use:             the programs that you can start, and how to start each one
     all:             the question before kit stops all members
     <member>:        one member: its switch, its actions, its workflows, its files
 """
@@ -12,6 +13,17 @@ from pathlib import Path
 # The keyword of the Alfred workflow. `do` uses it to show the list again.
 KEYWORD = "kit"
 ALL = "all"
+USE = "use"
+# The keys that you hold for each layer. The `keys` field starts with a layer name.
+LAYERS = {
+    "hyper": "Caps Lock",
+    "app": "Right Option",
+    "l1": "Left Shift + Right Option",
+    "l2": "Left Control + Right Option",
+    "l3": "Left Command + Right Option",
+}
+MACROS = "dot_config/keyboardmaestro/exact_macros/"
+MACRO_ENGINE = "Keyboard Maestro Engine"
 ICONS = {"on": "🟢", "off": "🔴", "absent": "⚪"}
 CORE_ICON = "🔒"
 SYSTEM_ICONS = "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources"
@@ -20,6 +32,7 @@ DEFAULT_IMAGE = "default"
 ACTION_IMAGE = f"{SYSTEM_ICONS}/Actions.icns"
 FILES_IMAGE = f"{SYSTEM_ICONS}/FinderIcon.icns"
 STOP_IMAGE = f"{SYSTEM_ICONS}/AlertStopIcon.icns"
+USE_IMAGE = f"{SYSTEM_ICONS}/HelpIcon.icns"
 
 
 def _image(path: str) -> dict:
@@ -86,6 +99,55 @@ def _switch(kit, member, state: str, look, title: str | None = None) -> dict:
     return _row(name, f"{hint} · {member.about}", f"toggle:{member.name}", member.name, icon)
 
 
+def key_text(key: str) -> str:
+    """Turn a key of the registry, such as "hyper shift r", into "Caps Lock + Shift + R"."""
+    layer, *rest = key.split()
+    return " + ".join([LAYERS.get(layer, layer), *(word.capitalize() for word in rest)])
+
+
+def uses(kit, look) -> list[tuple]:
+    """Return (member, state, how, keyword) for each program that you can start.
+
+    how tells the ways to start it: its keys and its Alfred keywords. If it has
+    none of these, how gives the terminal command with the name of the member.
+    A member that only runs in the background is not in the result. keyword is
+    the first Alfred keyword, or None.
+    """
+    found = []
+    engine = None
+    for member, row in zip(kit.members, kit.rows()):
+        if row[1] == "absent":
+            continue
+        keywords = [word for bundle_id in member.alfred for word in look.alfred_keywords(bundle_id)]
+        ways = [key_text(key) for key in member.keys]
+        ways += [f"Alfred: {word}" for word in keywords]
+        script = f"dot_local/bin/executable_{member.name}"
+        if not ways and not member.core and {script, f"{script}.tmpl"} & set(member.files):
+            ways = [f"terminal: {member.name}"]
+        if not ways:
+            continue
+        how = " · ".join(ways)
+        if member.keys and any(path.startswith(MACROS) for path in member.files):
+            if engine is None:
+                engine = look.is_running(MACRO_ENGINE)
+            if not engine:
+                how = f"⚠️ the key needs Keyboard Maestro, which is not running · {how}"
+        found.append((member, row[1], how, keywords[0] if keywords else None))
+    return found
+
+
+def _uses(kit, words: str, look) -> list[dict]:
+    rows = []
+    for member, state, how, keyword in uses(kit, look):
+        if words not in f"{member.name} {member.about} {how}".lower():
+            continue
+        off = "🔴 off · " if state == "off" else ""
+        rows.append(_row(f"{member.name}: {member.about}", off + how,
+                         f"kw:{keyword}" if keyword else None, member.name,
+                         member_icon(member, look)))
+    return rows or [_row(f"No program matches “{words}”", "Change the text")]
+
+
 def _members(kit, words: str, look) -> list[dict]:
     states = [(member, row[1]) for member, row in zip(kit.members, kit.rows())]
     all_off = kit.state.is_all_off()
@@ -96,7 +158,9 @@ def _members(kit, words: str, look) -> list[dict]:
     # Show the members that are off first, because they are the exception.
     # Show the core members last, because the list cannot switch them.
     states.sort(key=lambda pair: (pair[0].core, pair[1] != "off"))
-    rows = [head] if not words else []
+    use = _row("What you can use", "↩ show each program and how to start it", page=USE,
+               icon=_image(USE_IMAGE))
+    rows = [head, use] if not words else []
     for member, state in states:
         if words in member.name or words in member.about.lower():
             rows.append(_switch(kit, member, state, look))
@@ -136,7 +200,7 @@ def _member(kit, member, state: str, words: str, look, repo: Path) -> list[dict]
 def items(kit, query: str, look, repo: Path) -> dict:
     """Return the Alfred rows for the text that the user typed.
 
-    look reads the icons and the Alfred workflows: member_image(name) gives
+    look reads the Mac: is_running(process) tells if a process runs, member_image(name) gives
     the image of a member or None, alfred_keywords(bundle_id) gives the
     keywords of a workflow, and alfred_icon(bundle_id) gives its icon or None.
     """
@@ -144,6 +208,8 @@ def items(kit, query: str, look, repo: Path) -> dict:
     words = rest.strip().lower()
     if colon and page == ALL:
         return {"items": _members(kit, "", look) if kit.state.is_all_off() else _confirm(kit)}
+    if colon and page == USE:
+        return {"items": _uses(kit, words, look)}
     if colon:
         for member, row in zip(kit.members, kit.rows()):
             if member.name == page:

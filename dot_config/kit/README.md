@@ -30,6 +30,18 @@ A member has one of three states.
 A LaunchAgent is a macOS job that runs in the background. A plist is the file
 that describes it.
 
+### `kit use`
+
+Show each program that you can start, and how: its keys, its Alfred keywords,
+or its terminal command. A program that only runs in the background is not in
+the list. If a key needs Keyboard Maestro and Keyboard Maestro is not running,
+the line has a warning.
+
+```console
+$ kit use
+snapcal  on  Caps Lock + D · Alfred: snapcal  Make calendar events from a screenshot
+```
+
 ### `kit off`
 
 Stop all members, but not the core members. `kit off <name>` stops one
@@ -187,6 +199,8 @@ The Alfred workflow "kit" shows each member and its state. Type the keyword
 | Tab on a member | Open the page of the member. |
 | Enter on the first row | Turn all members off or on. |
 
+- "What you can use" shows the same programs as `kit use`. Enter opens the
+  Alfred keyword of the program, if it has one.
 - Before kit turns all members off, the list asks one more time.
 - A core member has a lock. The list cannot turn it off.
 - If all members are off, only the first row turns them on.
@@ -241,7 +255,7 @@ scripts run `kit alfred <text>` and `kit do <row>`.
    | `stop` | The command lines that `off` runs. Use it for a program that has its own stop command. |
    | `hooks` | The names of the Claude hook scripts: the file name without `executable_` and `.sh`. |
    | `alfred` | The bundle IDs of the Alfred workflows. A bundle ID is the name that identifies a workflow. kit never changes a workflow. |
-   | `keys` | The Karabiner keys. `remove` prints them. |
+   | `keys` | The keys that start the program, for example `hyper shift r`. The first word is the layer: `hyper`, `app`, `l1`, `l2`, or `l3`. `use` and `remove` print them. |
    | `files` | The chezmoi source paths. A directory covers its files. |
    | `deployed` | The paths on this Mac that chezmoi does not own. |
    | `karabiner` | `true` for the Karabiner member. |
