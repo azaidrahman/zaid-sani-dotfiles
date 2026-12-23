@@ -199,8 +199,17 @@ The Alfred workflow "kit" shows each member and its state. Type the keyword
 | Tab on a member | Open the page of the member. |
 | Enter on the first row | Turn all members off or on. |
 
-- "What you can use" shows the same programs as `kit use`. Enter opens the
-  Alfred keyword of the program, if it has one.
+- "What you can use" shows the same programs as `kit use`. Enter does the
+  first of these that the program permits. The row tells which one.
+  1. Start the program: with the `start` field of the member, or with the
+     Alfred workflow if its keyword takes no text.
+  2. Open the Alfred keyword, if the workflow needs text or shows a list.
+  3. Copy the terminal command. Many of these commands need more words.
+
+  A member with two or more Alfred keywords has one row for each keyword.
+- To start a workflow, kit needs an external trigger in the workflow. Connect
+  the trigger to the same objects as the keyword. With no trigger, Enter opens
+  the keyword.
 - Before kit turns all members off, the list asks one more time.
 - A core member has a lock. The list cannot turn it off.
 - If all members are off, only the first row turns them on.
@@ -256,6 +265,7 @@ scripts run `kit alfred <text>` and `kit do <row>`.
    | `hooks` | The names of the Claude hook scripts: the file name without `executable_` and `.sh`. |
    | `alfred` | The bundle IDs of the Alfred workflows. A bundle ID is the name that identifies a workflow. kit never changes a workflow. |
    | `keys` | The keys that start the program, for example `hyper shift r`. The first word is the layer: `hyper`, `app`, `l1`, `l2`, or `l3`. `use` and `remove` print them. |
+   | `start` | The command that Enter runs on the "What you can use" page. Use it for a program with no Alfred keyword that needs no text and no terminal. |
    | `files` | The chezmoi source paths. A directory covers its files. |
    | `deployed` | The paths on this Mac that chezmoi does not own. |
    | `karabiner` | `true` for the Karabiner member. |

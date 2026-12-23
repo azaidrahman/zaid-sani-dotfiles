@@ -75,6 +75,7 @@ class Member:
     files: list[str] = field(default_factory=list)
     deployed: list[str] = field(default_factory=list)
     actions: list[str] = field(default_factory=list)
+    start: str = ""
     icon: str = ""
     karabiner: bool = False
 
@@ -303,6 +304,15 @@ class System:
         quoted = text.replace("\\", "\\\\").replace('"', '\\"')
         self._check("osascript", "-e", f'tell application id "{ALFRED_APP}" to search "{quoted}"')
 
+    def alfred_run(self, bundle_id: str, trigger: str) -> None:
+        """Start the Alfred workflow through its external trigger."""
+        self._check("osascript", "-e", f'tell application id "{ALFRED_APP}" to run trigger '
+                    f'"{trigger}" in workflow "{bundle_id}"')
+
+    def copy(self, text: str) -> None:
+        """Put the text on the clipboard."""
+        subprocess.run(["pbcopy"], input=text, text=True, check=True)
+
     def reveal(self, path: str) -> None:
         """Show the path in Finder."""
         self._check("open", "-R", path)
@@ -358,6 +368,22 @@ class System:
                     found.add(keyword)
             return sorted(found)
         return []
+
+    def alfred_trigger(self, bundle_id: str, keyword: str) -> str | None:
+        """Return the external trigger that does the same as this keyword, or None. This is a read.
+
+        The keyword must take no text. A trigger does the same if it connects
+        to the same objects of the workflow.
+        """
+        for info in ALFRED_WORKFLOWS.glob("*/info.plist"):
+            try:
+                with info.open("rb") as handle:
+                    workflow = plistlib.load(handle)
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            if workflow.get("bundleid") == bundle_id:
+                return same_trigger(workflow, keyword)
+        return None
 
     def installed_agents(self) -> list[str]:
         """Return the label of each com.zaid.* plist in the user library."""
@@ -427,6 +453,25 @@ class System:
         if done.returncode != 0:
             raise RuntimeError(f"git ls-files: {self._message(done)}")
         return [path for path in done.stdout.split("\0") if path]
+
+
+def same_trigger(workflow: dict, keyword: str) -> str | None:
+    """Return the ID of the external trigger that connects to the same objects as the keyword."""
+    def targets(item: dict) -> set[str]:
+        return {link["destinationuid"] for link in workflow["connections"].get(item["uid"], [])}
+
+    objects = workflow["objects"]
+    for item in objects:
+        config = item.get("config", {})
+        # The value 2 means that the keyword takes no text.
+        if (item["type"] != "alfred.workflow.input.keyword" or config.get("keyword") != keyword
+                or config.get("argumenttype") != 2):
+            continue
+        for other in objects:
+            if (other["type"] == "alfred.workflow.trigger.external"
+                    and targets(other) == targets(item) != set()):
+                return other["config"]["triggerid"]
+    return None
 
 
 class Kit:
