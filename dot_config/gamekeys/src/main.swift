@@ -37,9 +37,9 @@
 // `clearMonitorPrefixes`.
 //
 // The `menu` app also shows corner dots. A dot is a small mark in a corner
-// of a screen. The game dot is a circle, and the mic dot is an icon of a mic. A
-// slash through the mic means that Discord is muted. The dots do not take
-// clicks, and they show on every Space. The game dot shows while a game profile
+// of a screen. The game dot is an icon of a game controller, and the mic dot is
+// an icon of a mic. A slash through the mic means that Discord is muted. The
+// dots do not take clicks, and they show on every Space. The game dot shows while a game profile
 // is selected. The mic dot shows the mute state of Discord while the user is in
 // a voice channel. It also shows when the user talks while Discord is muted.
 // The dots go on a screen that the game does not use. See `dots.swift`.
@@ -607,9 +607,9 @@ private final class MenuController: NSObject, NSMenuDelegate {
         UserDefaults.standard.object(forKey: "cornerDots") as? Bool ?? true
     }
 
-    // The game dot is filled in each game profile, and a ring while a game
-    // runs behind other apps. While a game runs, the dots go on a screen that
-    // its window does not use.
+    // The game dot is filled in each game profile, and an outline while a
+    // game runs behind other apps. While a game runs, the dots go on a screen
+    // that its window does not use.
     private func updateDots() {
         guard cornerDotsOn else {
             overlay.hide()
@@ -721,7 +721,7 @@ private final class MenuController: NSObject, NSMenuDelegate {
 
         let dots = action("Corner Dots", #selector(toggleCornerDots))
         dots.state = cornerDotsOn ? .on : .off
-        dots.toolTip = "Show the game profile as a green dot and the Discord mic as a mic icon in the top-right corner, also over a full-screen game. A slash means muted."
+        dots.toolTip = "Show the game profile as a controller icon and the Discord mic as a mic icon in the top-right corner, also over a full-screen game. A slash means muted."
         menu.addItem(dots)
         let connect = action("Connect Discord…", #selector(connectDiscord))
         connect.toolTip = "Ask Discord again for access to the voice state. Discord shows a prompt."

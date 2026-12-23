@@ -15,7 +15,7 @@ func selftest() -> Bool {
         print("\(ok ? "ok  " : "FAIL") \(name): got \(got), want \(want)")
     }
 
-    // The game dot is filled in a game profile, a ring while a game runs
+    // The game dot is filled in a game profile, an outline while a game runs
     // behind other apps, and hidden without a game.
     check("game dot", [
         gameDot(keybindsOff: false, gameRunning: false),
@@ -36,7 +36,7 @@ func selftest() -> Bool {
     check("talking while muted", dotsState(game: .hidden, voice: muted, talking: true).mic, MicDot.talkingWhileMuted)
     check("talking while live is just live", dotsState(game: .hidden, voice: live, talking: true).mic, MicDot.live)
     check("not in voice", dotsState(game: .running, voice: away, talking: true).mic, MicDot.hidden)
-    check("anyVisible: none, game ring only", [
+    check("anyVisible: none, game outline only", [
         DotsState(game: .hidden, mic: .hidden).anyVisible,
         DotsState(game: .running, mic: .hidden).anyVisible,
     ], [false, true])
