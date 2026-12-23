@@ -11,7 +11,9 @@
 #              kit-is-off. "kit check" fails if it does not.
 #   alfred     Alfred workflow bundle IDs, for "ls", "check" and "remove" only.
 #              "kit off" never changes a workflow.
-#   keys       Karabiner keys, for removal only
+#   keys       the keys that start the program, for the "What you can use" page
+#              and removal. Each is a layer (hyper, app, l1, l2, l3), then the
+#              other keys, for example "hyper shift r".
 #   files      chezmoi source paths, for removal. A directory covers its files.
 #              Each path has one member only: "kit check" fails if two members
 #              hold the same path.
@@ -127,6 +129,7 @@ files = [
 [[member]]
 name = "displayctl"
 about = "Control the built-in display, with a watcher and a menu bar app"
+keys = ["hyper shift escape"]
 actions = [
   "Turn the built-in display on or off | ~/.local/bin/displayctl toggle",
   "Restart the watcher | launchctl kickstart -k gui/$(id -u)/com.zaid.displayctl",
@@ -217,6 +220,7 @@ deployed = ["~/Library/LaunchAgents/com.zaid.filmtrest-bridge.plist"]
 [[member]]
 name = "karabiner"
 about = "The Karabiner keys, the layers, the HUDs and the key scripts"
+keys = ["hyper shift /"]
 icon = "/Applications/Karabiner-Elements.app"
 actions = [
   "Open the settings of Karabiner-Elements | open -a Karabiner-Elements",
@@ -294,6 +298,7 @@ files = [
 [[member]]
 name = "ytm"
 about = "Control YouTube Music, and play focus sounds"
+keys = ["hyper m", "l1 space"]
 actions = [
   "Restart YouTube Music | ~/.local/bin/ytm restart",
   "Open the full player | ~/.local/bin/ytm show",
@@ -324,6 +329,7 @@ files = [
 [[member]]
 name = "winpeek"
 about = "Switch windows with a screenshot of each window"
+keys = ["hyper f"]
 alfred = ["com.zaid.winpeek"]
 files = [
   "dot_local/bin/executable_winpeek",
@@ -333,6 +339,7 @@ files = [
 [[member]]
 name = "snapcal"
 about = "Make calendar events from a screenshot"
+keys = ["hyper d"]
 alfred = ["com.zaid.snapcal"]
 files = [
   "dot_local/bin/executable_snapcal.tmpl",
@@ -342,6 +349,7 @@ files = [
 [[member]]
 name = "browser"
 about = "Send actions to the active browser, and find its tabs and bookmarks"
+keys = ["hyper -", "hyper ="]
 alfred = ["com.zaid.browser-bookmarks", "com.zaid.browser-tabs"]
 # vivaldi-watch owns drivers/vivaldi.js, so this list names the other paths.
 files = [
@@ -356,12 +364,14 @@ files = [
 [[member]]
 name = "rex-tabs"
 about = "Find and open Rex tabs from Alfred"
+keys = ["hyper r"]
 alfred = ["com.zaid.rex-tabs"]
 files = ["dot_config/rex/scripts/list-tabs.lua"]
 
 [[member]]
 name = "bitbucket"
 about = "Find Bitbucket repositories and pull requests from Alfred"
+keys = ["hyper shift r", "hyper shift 2"]
 alfred = ["com.zaid.bitbucket-repos", "com.zaid.bitbucket-prs"]
 
 [[member]]
