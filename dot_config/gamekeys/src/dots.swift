@@ -74,7 +74,9 @@ func dotsScreen(screens: [CGRect], main: Int, game: CGRect?) -> Int {
 //
 // The panel shows the dots in the top-right corner of a screen, below the menu
 // bar. It takes no clicks and no focus. It shows over full-screen apps and on
-// every Space. The game dot is at the left, and the mic dot is at the right.
+// every Space. The game dot is at the left, and the mic dot is at the right. The
+// game dot is a circle. The mic dot is an icon of a mic, so the two do not look
+// the same.
 
 // Each color comes from a hex value, so the dots look the same on each Mac.
 private func color(_ hex: UInt32) -> CGColor {
@@ -87,13 +89,69 @@ private func color(_ hex: UInt32) -> CGColor {
 
 private let gameColor = color(0x34c759)
 private let liveColor = color(0xff9f0a)
-private let mutedColor = color(0x8e8e93)
+private let mutedColor = color(0xd1d1d6)
 private let talkingColor = color(0xff3b30)
+
+// The icon of the mic dot. A slash means that the mic is muted. Nil while the
+// mic dot is hidden.
+private func micIcon(_ mic: MicDot) -> (slash: Bool, color: CGColor)? {
+    switch mic {
+    case .hidden: return nil
+    case .live: return (false, liveColor)
+    case .muted: return (true, mutedColor)
+    case .talkingWhileMuted: return (true, talkingColor)
+    }
+}
+
+// Draw a mic in one color, at the center of a square of `side` points. The code
+// draws the slash itself. The slash of the symbol `mic.slash.fill` is too thin
+// to see at this size on a monitor that is not Retina.
+private func micImage(slash: Bool, _ color: CGColor, side: CGFloat, scale: CGFloat) -> CGImage? {
+    let config = NSImage.SymbolConfiguration(pointSize: side * 0.8, weight: .semibold)
+    guard let image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(config),
+        let context = CGContext(
+            data: nil, width: Int(side * scale), height: Int(side * scale),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    context.scaleBy(x: scale, y: scale)
+    let square = CGRect(x: 0, y: 0, width: side, height: side)
+    // A symbol that is larger than the square gets smaller, so no edge is cut.
+    let fit = min(1, side / max(image.size.width, image.size.height))
+    let size = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    image.draw(in: CGRect(
+        x: (side - size.width) / 2, y: (side - size.height) / 2,
+        width: size.width, height: size.height))
+    NSGraphicsContext.restoreGraphicsState()
+    // Keep the shape of the symbol, and change its color.
+    context.setBlendMode(.sourceIn)
+    context.setFillColor(color)
+    context.fill(square)
+    if slash {
+        // First clear a wide line, so a gap separates the slash from the mic.
+        let inset = side * 0.12
+        for (mode, width) in [(CGBlendMode.clear, side * 0.3), (.normal, side * 0.12)] {
+            context.setBlendMode(mode)
+            context.setStrokeColor(color)
+            context.setLineWidth(width)
+            context.setLineCap(.round)
+            context.move(to: CGPoint(x: inset, y: side - inset))
+            context.addLine(to: CGPoint(x: side - inset, y: inset))
+            context.strokePath()
+        }
+    }
+    return context.makeImage()
+}
 
 final class DotsOverlay {
     private let dot: CGFloat = 8
+    // The mic icon is larger than the game dot, so the slash is easy to see.
+    private let icon: CGFloat = 20
     private let gap: CGFloat = 6
-    private let padding: CGFloat = 5
+    private let padding: CGFloat = 4
     // The distance from the right edge of the screen, and below the menu bar.
     private let right: CGFloat = 10
     private let below: CGFloat = 6
@@ -123,9 +181,9 @@ final class DotsOverlay {
         let view = NSView()
         view.wantsLayer = true
         view.layer?.backgroundColor = CGColor(gray: 0, alpha: 0.55)
-        view.layer?.cornerRadius = (dot + padding * 2) / 2
+        view.layer?.cornerRadius = (icon + padding * 2) / 2
+        gameLayer.cornerRadius = dot / 2
         for layer in [gameLayer, micLayer] {
-            layer.cornerRadius = dot / 2
             view.layer?.addSublayer(layer)
         }
         panel.contentView = view
@@ -140,18 +198,19 @@ final class DotsOverlay {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         style(gameLayer, state.game)
-        style(micLayer, state.mic)
+        style(micLayer, state.mic, scale: screen.backingScaleFactor)
 
         // A hidden dot takes no space, so the other dot stays at the right edge.
-        let visible = [gameLayer, micLayer].filter { !$0.isHidden }
-        let count = CGFloat(visible.count)
-        let width = padding * 2 + dot * count + gap * (count - 1)
-        let height = padding * 2 + dot
-        for (index, layer) in visible.enumerated() {
-            let x = padding + CGFloat(index) * (dot + gap)
-            layer.frame = CGRect(x: x, y: padding, width: dot, height: dot)
+        let visible = [(gameLayer, dot), (micLayer, icon)].filter { !$0.0.isHidden }
+        let height = padding * 2 + icon
+        // The game dot alone sits in the center of a circle.
+        var x = (height - visible[0].1) / 2
+        for (layer, side) in visible {
+            layer.frame = CGRect(x: x, y: (height - side) / 2, width: side, height: side)
             layer.contentsScale = screen.backingScaleFactor
+            x += side + gap
         }
+        let width = x - gap + (height - visible[visible.count - 1].1) / 2
         CATransaction.commit()
 
         let frame = screen.frame
@@ -180,7 +239,8 @@ final class DotsOverlay {
     func pulseMic() {
         let pulse = CABasicAnimation(keyPath: "transform.scale")
         pulse.fromValue = 1
-        pulse.toValue = 1.6
+        // A larger value would go past the edge of the panel.
+        pulse.toValue = 1.35
         pulse.duration = 0.5
         pulse.autoreverses = true
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
@@ -196,24 +256,11 @@ final class DotsOverlay {
         layer.backgroundColor = game == .keybindsOff ? gameColor : nil
     }
 
-    // A live mic is a filled orange dot. A muted mic is a gray ring. A user who
-    // talks while muted gets a red ring.
-    private func style(_ layer: CALayer, _ mic: MicDot) {
+    // A live mic is an orange mic. A muted mic is a light gray mic with a slash.
+    // If the user talks while muted, the mic with the slash is red.
+    private func style(_ layer: CALayer, _ mic: MicDot, scale: CGFloat) {
         layer.isHidden = mic == .hidden
-        layer.borderWidth = 1.5
-        switch mic {
-        case .hidden:
-            break
-        case .live:
-            layer.backgroundColor = liveColor
-            layer.borderWidth = 0
-        case .muted:
-            layer.backgroundColor = nil
-            layer.borderColor = mutedColor
-        case .talkingWhileMuted:
-            layer.backgroundColor = nil
-            layer.borderColor = talkingColor
-        }
+        layer.contents = micIcon(mic).flatMap { micImage(slash: $0.slash, $0.color, side: icon, scale: scale) }
     }
 }
 
