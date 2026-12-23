@@ -87,6 +87,7 @@ private func color(_ hex: UInt32) -> CGColor {
 }
 
 private let gameColor = color(0x34c759)
+private let gameBehindColor = color(0xff3b30)
 private let liveColor = color(0xff9f0a)
 private let mutedColor = color(0xd1d1d6)
 private let talkingColor = color(0xff3b30)
@@ -245,11 +246,13 @@ final class DotsOverlay {
     }
 
     // A game in front is a filled green controller. A game that runs behind other
-    // apps is the outline of a controller.
+    // apps is the red outline of a controller.
     private func style(_ layer: CALayer, _ game: GameDot, scale: CGFloat) {
         layer.isHidden = game == .hidden
-        let symbol = game == .keybindsOff ? "gamecontroller.fill" : "gamecontroller"
-        layer.contents = symbolImage(symbol, gameColor, side: gameIcon, scale: scale)
+        let inFront = game == .keybindsOff
+        layer.contents = symbolImage(
+            inFront ? "gamecontroller.fill" : "gamecontroller", inFront ? gameColor : gameBehindColor,
+            side: gameIcon, scale: scale)
     }
 
     // A live mic is an orange mic. A muted mic is a light gray mic with a slash.
