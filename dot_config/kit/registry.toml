@@ -333,6 +333,7 @@ files = [
 [[member]]
 name = "snapcal"
 about = "Make calendar events from a screenshot"
+alfred = ["com.zaid.snapcal"]
 files = [
   "dot_local/bin/executable_snapcal.tmpl",
   "dot_config/keyboardmaestro/exact_macros/snapcal.kmmacros",

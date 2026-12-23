@@ -20,7 +20,8 @@ HUD then shows the proposed events, with these options:
 The script writes the events to Calendar.app. Calendar.app syncs to Google,
 and Dot.app reads the same store, so the script needs no API credentials.
 
-Keyboard Maestro runs this script on hyper+d. The HUD is the timer-hud
+Keyboard Maestro runs this script on hyper+d. The Alfred keyword snapcal
+also runs it, and does not need Keyboard Maestro. The HUD is the timer-hud
 binary of the karabiner config, the same HUD that punch uses.
 
 Options:
@@ -524,9 +525,13 @@ def main(argv: list[str]) -> int:
         else:
             # No -x flag: the shutter sound tells the user that the capture
             # worked.
-            subprocess.run(["screencapture", "-i", str(image)], check=False)
+            r = subprocess.run(["screencapture", "-i", str(image)],
+                               capture_output=True, text=True)
             if not image.exists():
-                return 0  # The user pressed escape.
+                # Escape gives no error text. A capture that fails does.
+                if r.stderr.strip():
+                    raise RuntimeError(f"no screenshot: {r.stderr.strip()}")
+                return 0
         if dry:
             events = extract(image)
         else:
