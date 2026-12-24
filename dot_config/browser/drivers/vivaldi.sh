@@ -368,15 +368,19 @@ drv_tabs() {
 # the window. AeroSpace moves the windows of a hidden workspace to a corner of
 # the screen, so the position alone can be wrong.
 # Each window has its own list, in the box of its screen. The panel shows only
-# the windows that have tabs. Enter works for 8 lists (see ui.json).
+# the windows that have tabs. The state is a file, so leave out the private
+# windows (see check 7), and the query of each URL, which can hold a secret.
+# Enter works for 8 lists (see ui.json).
 drv_panel() {
   local vivaldi aero
   pgrep -x Vivaldi > /dev/null || return 1
   vivaldi=$(viv_js panel) || return 1
   aero=$("$AEROSPACE_BIN" list-windows --monitor all --app-bundle-id "$DRIVER_BUNDLE" --json \
     --format '%{monitor-id} %{window-title}' 2> /dev/null)
-  jq -nc --argjson v "$vivaldi" --arg aero "$aero" --argjson screens "$1" '
+  jq -nc --argjson all "$vivaldi" --arg aero "$aero" --argjson screens "$1" '
     ($aero | fromjson? // []) as $aero
+    | ($all | .windows |= map(select(.mode == "normal"))
+        | [.windows[].id] as $ids | .tabs |= map(select(.window | IN($ids[])))) as $v
     | ($v.windows | map(. as $w
         | [$aero[] | select(."window-title" == $w.title + " - Vivaldi") | ."monitor-id"] as $pairs
         | {(.id): (if ($pairs | unique | length) == 1 then $pairs[0]
@@ -399,7 +403,7 @@ drv_panel() {
         title: .title,
         line2: (.url | sub("^[a-z-]+://(www\\.)?"; "") | sub("[/?#].*$"; "")),
         line3: .space,
-        match: "\(.title) \(.url) \(.space)",
+        match: "\(.title) \(.url | sub("[?#].*$"; "")) \(.space)",
         focused: (.id as $id | $focused | index($id) != null),
         image: (if .shot then {type: "file", src: .shot}
                 else {type: "symbol", src: "globe"} end)
