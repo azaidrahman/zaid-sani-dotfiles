@@ -459,7 +459,11 @@ p_claude_tag() {
 # project and local settings, and the plugins that come with them. Both are
 # safe here, because no tool runs. This is the difference between 4.5s and
 # 0.9s, and it is the whole cost of the popup.
-p_claude_fetch() { claude --strict-mcp-config --setting-sources '' -p /usage 2>&1; }
+# --no-session-persistence writes no transcript. The Rex poller runs this
+# command each minute, and each run left one file in ~/.claude/projects.
+p_claude_fetch() {
+  claude --strict-mcp-config --setting-sources '' --no-session-persistence -p /usage 2>&1
+}
 
 # The CLI prints lines like "Current session: 12% used · 37m of 5h · resets
 # Jun 22 at 4pm (Asia/Kuala_Lumpur)". The middle part, which shows the elapsed
