@@ -425,7 +425,7 @@ cat > "$TMP/viv-panel.json" <<'EOF'
 {"windows":[{"id":"10","title":"News","active":"101","mode":"normal","screen":1},{"id":"7","title":"Secret","active":"71","mode":"incognito","screen":1},{"id":"9","title":"Docs","active":"91","mode":"normal","screen":2},{"id":"8","title":"Same","active":"81","mode":"normal","screen":2}],
  "tabs":[{"id":"71","window":"7","title":"Secret","url":"https://secret.example","space":"No workspace","shot":null},
   {"id":"91","window":"9","title":"Docs","url":"https://www.docs.example/a?b","space":"Work","shot":null},
-  {"id":"92","window":"9","title":"mail.example/x?a?b","url":"https://mail.example/x?a?b","space":"Work","shot":"/s/92-1.jpg"},
+  {"id":"92","window":"9","title":"www.mail.example/x?a?b","url":"https://www.mail.example/x?a%3Fb","space":"Work","shot":"/s/92-1.jpg"},
   {"id":"81","window":"8","title":"Same","url":"https://same.example","space":"No workspace","shot":null},
   {"id":"101","window":"10","title":"News","url":"https://news.example","space":"Work","shot":null}]}
 EOF
@@ -440,7 +440,7 @@ got=$(jq -r '"\([.screens[] | "\(.group)/\(.name)"] | join(",")) \([.rows[] | "\
 want="Left screen/Window 1,Left screen/Window 2,Middle screen/Window 1 1:9 91:docs.example:false,1:9 92:mail.example:false,3:8 81:same.example:true,2:10 101:news.example:true"
 if [ "$got" = "$want" ]; then echo "ok   - panel: each window has a list, on its screen"
 else printf 'FAIL - panel: each window has a list, on its screen\n      want: %s\n      got:  %s\n' "$want" "$got"; fail=1; fi
-if grep -qE 'ecret|a\?b' "$panel_state"; then echo "FAIL - panel: the state has no private tab and no query of a URL"; fail=1
+if grep -qE 'ecret|a(\?|%3F)b' "$panel_state"; then echo "FAIL - panel: the state has no private tab and no query of a URL"; fail=1
 else echo "ok   - panel: the state has no private tab and no query of a URL"; fi
 run "panel: ⌘↩ asks for a new window" 0 '{"finish":{"args":"9 92","variables":{"window":"new"}}}' - - \
   panel pick --new "9 92" "" null

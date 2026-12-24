@@ -232,7 +232,7 @@ vivaldi_modes() {
 # With NO_VIVALDI=1, do not ask Vivaldi: AeroSpace starts "on-focus", and macOS
 # would ask the user if AeroSpace can control Vivaldi.
 leave_out_private() {
-  local windows kinds="" modes=""
+  local windows kinds="" modes="" after=""
   windows=$(cat)
   [ -r "$VIVALDI_KINDS" ] && kinds=$(<"$VIVALDI_KINDS")
   if [ -z "${NO_VIVALDI:-}" ] && jq -e --arg app "$VIVALDI" --arg kinds "$kinds" '
@@ -240,15 +240,22 @@ leave_out_private() {
     | any(.[]; ."app-bundle-id" == $app and ("\(."app-pid")/\(."window-id")" | IN($known[]) | not))
   ' <<<"$windows" >/dev/null; then
     modes=$(vivaldi_modes)
-    kinds=$(jq -r --arg app "$VIVALDI" --arg kinds "$kinds" --arg modes "$modes" '
+    # A title that changed in the meantime can pair with a different window.
+    after=$(aero_windows 2>/dev/null)
+    kinds=$(jq -r --arg app "$VIVALDI" --arg kinds "$kinds" --arg modes "$modes" --arg after "$after" '
       ($kinds | split("\n") | map(select(. != "") | split(" ") | {(.[0]): .[1]}) | add // {}) as $known
       | ($modes | fromjson? // []) as $modes
+      | ($after | fromjson? // []) as $after
       | map(select(."app-bundle-id" == $app)) as $w
       # With no private window, the titles are not necessary.
       | ($modes != [] and ($w | length) <= ($modes | length) and all($modes[]; .mode == "normal")) as $all
       | $w[] | "\(."app-pid")/\(."window-id")" as $key
       | (."window-title" | sub(" - Vivaldi$"; "")) as $title
-      | ([$modes[] | select(.title == $title) | .mode == "normal"] | unique) as $match
+      | ."window-title" as $full | ."window-id" as $id
+      | [$modes[] | select(.title == $title) | .mode == "normal"] as $same
+      | ([$w[] | select(."window-title" == $full)] | length) as $n
+      | any($after[]; ."window-id" == $id and ."window-title" == $full) as $stable
+      | (if $stable and $title != "" and $n == ($same | length) then $same | unique else [] end) as $match
       | ($known[$key] // (if $all or $match == [true] then "normal"
                           elif $match == [false] then "private" else empty end)) as $kind
       | "\($key) \($kind)"' <<<"$windows")
