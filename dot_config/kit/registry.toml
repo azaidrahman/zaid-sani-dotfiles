@@ -336,8 +336,14 @@ name = "winpeek"
 about = "Switch windows with a screenshot of each window"
 keys = ["hyper f"]
 alfred = ["com.zaid.winpeek"]
+deployed = [
+  "~/Library/Caches/winpeek",
+  "/Users/Shared/winpeek.alfredui",
+]
 files = [
   "dot_local/bin/executable_winpeek",
+  "dot_local/share/winpeek",
+  "run_onchange_after_link-winpeek-alfredui.sh.tmpl",
   "tests/test-winpeek.sh",
 ]
 

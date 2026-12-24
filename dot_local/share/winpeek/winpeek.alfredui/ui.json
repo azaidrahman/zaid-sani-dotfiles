@@ -1,0 +1,153 @@
+{
+  "bundleid": "com.zaid.winpeek.ui",
+  "log": {
+    "level": "warning",
+    "internal": true,
+    "path": "winpeek.log",
+    "timestamp": true
+  },
+  "window": {
+    "padding": 16,
+    "root": {
+      "id": "root",
+      "type": "view",
+      "layout": "border",
+      "spacing": 12,
+      "events": [
+        {
+          "triggers": "preload",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "open"
+            ]
+          }
+        },
+        {
+          "triggers": "launched",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "refresh"
+            ],
+            "async": true
+          }
+        }
+      ],
+      "shortcuts": [
+        {
+          "shortcut": "↑",
+          "action": {
+            "type": "function",
+            "src": "{var:active}",
+            "args": "selectup"
+          }
+        },
+        {
+          "shortcut": "↓",
+          "action": {
+            "type": "function",
+            "src": "{var:active}",
+            "args": "selectdown"
+          }
+        },
+        {
+          "shortcut": "←",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "move",
+              "left",
+              "{var:active}"
+            ]
+          }
+        },
+        {
+          "shortcut": "→",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "move",
+              "right",
+              "{var:active}"
+            ]
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "search",
+          "type": "textfield",
+          "text": "",
+          "placeholder": "Switch to a window",
+          "focus": true,
+          "focusring": false,
+          "bordered": false,
+          "background": null,
+          "font": {
+            "size": 24
+          },
+          "textinsets": {
+            "horizontal": 4,
+            "vertical": 4
+          },
+          "constraints": {
+            "region": "top"
+          },
+          "events": [
+            {
+              "triggers": "changed",
+              "action": {
+                "type": "script",
+                "src": "scripts/winpeek-ui",
+                "args": [
+                  "search",
+                  "{value:search.text}"
+                ]
+              }
+            },
+            {
+              "triggers": "actioned",
+              "action": {
+                "type": "script",
+                "src": "scripts/winpeek-ui",
+                "args": [
+                  "pick",
+                  "{value:screen_1.selected.win}",
+                  "{value:screen_2.selected.win}",
+                  "{value:screen_3.selected.win}",
+                  "{value:screen_4.selected.win}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "screens",
+          "type": "view",
+          "layout": "border",
+          "constraints": {
+            "region": "centre"
+          },
+          "components": []
+        },
+        {
+          "type": "label",
+          "text": "↑ ↓  window     ← →  screen     ↩  go to the window",
+          "textalign": "centre",
+          "colour": "secondaryLabelColor",
+          "font": {
+            "size": 11
+          },
+          "constraints": {
+            "region": "bottom"
+          }
+        }
+      ]
+    }
+  }
+}
