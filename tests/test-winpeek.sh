@@ -23,6 +23,7 @@ cat > "$TMP/bin/aerospace" <<EOF
 #!/bin/bash
 case "\$*" in
   *--all*) cat "$TMP/windows.json" 2>/dev/null || exit 1 ;;
+  list-monitors*) cat "$TMP/monitors.json" 2>/dev/null ;;
   *--focused*app-pid*) cat "$TMP/focused" 2>/dev/null ;;
   *--focused*) cut -d' ' -f1 "$TMP/focused" 2>/dev/null ;;
   focus*) echo "\$*" >> "$TMP/focus.log" ;;
@@ -58,6 +59,11 @@ cat > "$TMP/bin/magick" <<'EOF'
 shot=$1
 while [ "$1" != "(" ]; do shift; done
 { cat "$shot"; cat "$2"; } > "${@: -1}"
+EOF
+# The stub of sips makes the small copy: "sips -Z <size> <file> --out <copy>".
+cat > "$TMP/bin/sips" <<'EOF'
+#!/bin/bash
+cp "$3" "$5"
 EOF
 chmod +x "$TMP/bin/"*
 
@@ -186,6 +192,39 @@ echo "90 9 com.1password.1password" > "$TMP/focused"
 "$WINPEEK" on-focus
 check "on-focus takes no screenshot from a record with no bundle ID" "0" \
   "$(ls "$WINPEEK_CACHE"/30.*.jpg 2>/dev/null | wc -l | tr -d ' ')"
+
+# The panel. Screen 1 is on the left, but macOS gives it the number 2. Window
+# 50 is on screen 2. The Wine window (77) has no workspace, so its position
+# gives its screen.
+mwin() { win "$1" "$2" "$4" "$5" "$6" | sed "s/^{/{\"monitor-id\":$3,/"; }
+echo '[{"monitor-id":2,"monitor-appkit-nsscreen-screens-id":1},{"monitor-id":1,"monitor-appkit-nsscreen-screens-id":2}]' > "$TMP/monitors.json"
+echo '[{"id":77,"pid":500,"owner":"Game.exe","title":"Game","w":960,"h":572,"screen":1}]' > "$TMP/cg.json"
+echo "[$(mwin 30 3 1 3 Vivaldi Docs),$(mwin 10 1 1 1 Slack '{file:/x}'),$(mwin 50 5 2 5 Rex shell)]" > "$TMP/windows.json"
+echo "10 1 com.test.Slack" > "$TMP/focused"
+panel() { "$WINPEEK" panel "$@"; }
+rows='[.. | objects | select(.type == "dataview") | "\(.id)=\([.data.src[].uid] | join(","))"] | join(" ")'
+rm -f "$WINPEEK_CACHE/state.json"
+check "panel: with no state it says so, and the refresh builds the lists" \
+  "Reading the windows… screen_1=30,10 screen_2=50,77" \
+  "$(panel open | jq -r '.. | .text? // empty') $(panel refresh | jq -r "$rows")"
+check "panel: it opens from the state, the first window is the selection" \
+  "Left screen,Right screen screen_1 30" \
+  "$(panel open | jq -r '"\([.. | objects | select(.region? == null and .font?.weight == "semibold") | .text] | join(",")) \(.variables.active) \(.variables.screen_1_row)"')"
+check "panel: a title is not a placeholder of Alfred UI" "{ file:/x}" \
+  "$(panel open | jq -r '.. | objects | select(.uid? == "10") | .["row_title.text"]')"
+check "panel: a row uses the small copy of the screenshot" "yes" \
+  "$(panel open | jq -r '.. | objects | select(.uid? == "30") | .["row_image.image"].src' | grep -q "/thumbs/30\." && echo yes)"
+check "panel: a refresh with no change does nothing" "{}" "$(panel refresh)"
+check "panel: right goes to the next screen, and after the last to the first" "screen_2 50 screen_1" \
+  "$(panel move right screen_1 | jq -r '"\(.variables.active) \(.variables.screen_2_row)"') $(panel move right screen_2 | jq -r .variables.active)"
+check "panel: a search selects the first match, on any screen" "screen_2  50" \
+  "$(panel search 'SHELL rex' | jq -r '"\(.variables.active) \([.update.ids.screen_1.data.src[].uid] | join(",")) \(.update.ids.screen_2.select)"')"
+check "panel: with one screen that has a match, right does nothing" "{}" "$(panel move right screen_2)"
+echo "[$(mwin 30 3 1 3 Vivaldi News),$(mwin 50 5 2 5 Rex shell)]" > "$TMP/windows.json"
+check "panel: a refresh keeps the search and the selected row" "0 1 {var:screen_2_row}" \
+  "$(panel refresh | jq -r '.update.ids | "\(.screen_1.data.src | length) \(.screen_2.data.src | length) \(.screen_2.select)"')"
+check "panel: Enter uses the list that has a selection, or does nothing" "77/500 {}" \
+  "$(panel pick null '' 77/500 '' | jq -r .finish.args) $(panel pick '' null)"
 
 rm -f "$TMP/windows.json"
 check "list: one item if AeroSpace does not answer" "AeroSpace does not answer" \
