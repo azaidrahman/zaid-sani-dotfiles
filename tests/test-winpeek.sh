@@ -23,7 +23,9 @@ export PATH="$TMP/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 cat > "$TMP/bin/aerospace" <<EOF
 #!/bin/bash
 case "\$*" in
-  *--all*) cat "$TMP/windows.json" 2>/dev/null || exit 1 ;;
+  # If there is a file next.json, it is the list for the next call.
+  *--all*) cat "$TMP/windows.json" 2>/dev/null || exit 1
+    [ -e "$TMP/next.json" ] && mv "$TMP/next.json" "$TMP/windows.json"; exit 0 ;;
   list-monitors*) cat "$TMP/monitors.json" 2>/dev/null ;;
   *--focused*app-pid*) cat "$TMP/focused" 2>/dev/null ;;
   *--focused*) cut -d' ' -f1 "$TMP/focused" 2>/dev/null ;;
@@ -266,6 +268,12 @@ echo "[$(viv 60 Docs),$(viv 61 Secret),$(viv 62 Same),$(viv 63 Same),$(mwin 50 5
 panel refresh >/dev/null
 check "private: leave out the private windows, and the windows that are not sure" "50,60 0" \
   "$(ids) $(ls "$WINPEEK_CACHE"/6[123].*.jpg 2>/dev/null | wc -l | tr -d ' ')"
+# Window 65 is private. Its title was "Docs 2" before Vivaldi answered.
+echo '[{"mode":"normal","title":"Docs 2"},{"mode":"incognito","title":"Secret"}]' > "$TMP/modes.json"
+echo "[$(viv 65 'Docs 2')]" > "$TMP/windows.json"; echo "[$(viv 65 Secret)]" > "$TMP/next.json"
+panel refresh >/dev/null
+check "private: leave out a window if its title changes during the read" "" "$(ids)"
+echo "9/60 normal" > "$WINPEEK_CACHE/vivaldi-windows"
 echo '[{"mode":"normal","title":"Docs"},{"mode":"normal","title":"New"}]' > "$TMP/modes.json"
 echo "[$(viv 60 'Other title'),$(viv 64 New)]" > "$TMP/windows.json"
 echo "64 9 com.vivaldi.Vivaldi" > "$WINPEEK_CACHE/last-focus"; echo "60 9 com.vivaldi.Vivaldi" > "$TMP/focused"
