@@ -425,7 +425,7 @@ cat > "$TMP/viv-panel.json" <<'EOF'
 {"windows":[{"id":"10","title":"News","active":"101","mode":"normal","screen":1},{"id":"7","title":"Secret","active":"71","mode":"incognito","screen":1},{"id":"9","title":"Docs","active":"91","mode":"normal","screen":2},{"id":"8","title":"Same","active":"81","mode":"normal","screen":2}],
  "tabs":[{"id":"71","window":"7","title":"Secret","url":"https://secret.example","space":"No workspace","shot":null},
   {"id":"91","window":"9","title":"Docs","url":"https://www.docs.example/a?b","space":"Work","shot":null},
-  {"id":"92","window":"9","title":"Mail","url":"https://mail.example/","space":"Work","shot":"/s/92-1.jpg"},
+  {"id":"92","window":"9","title":"mail.example/x?a?b","url":"https://mail.example/x?a?b","space":"Work","shot":"/s/92-1.jpg"},
   {"id":"81","window":"8","title":"Same","url":"https://same.example","space":"No workspace","shot":null},
   {"id":"101","window":"10","title":"News","url":"https://news.example","space":"Work","shot":null}]}
 EOF

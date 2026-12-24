@@ -635,11 +635,16 @@ function run(argv) {
       const env = ObjC.deepUnwrap($.NSProcessInfo.processInfo.environment);
       const shots = tabShots(env.BROWSER_SHOTS, new Set(tabs.map((t) => t.id)), vivaldiStart());
       const w = Application('Vivaldi').windows;
-      const ids = w.id();
-      const actives = w.activeTab.id();
-      const titles = w.activeTab.title();
-      const modes = w.mode();
-      const bounds = w.bounds();
+      // Each property is one Apple event. If a window opened, closed, or went
+      // to the front between two events, a mode can be the mode of a
+      // different window. Then read again.
+      let ids, actives, titles, modes, bounds;
+      for (let n = 0; ; n += 1) {
+        if (n === 5) throw new Error('the windows change too fast');
+        ids = w.id();
+        [actives, titles, modes, bounds] = [w.activeTab.id(), w.activeTab.title(), w.mode(), w.bounds()];
+        if (String(w.id()) === String(ids) && modes.length === ids.length) break;
+      }
       const frames = ObjC.unwrap($.NSScreen.screens).map((x) => x.frame);
       return JSON.stringify({
         windows: ids.map((id, i) => {

@@ -378,6 +378,10 @@ drv_panel() {
   aero=$("$AEROSPACE_BIN" list-windows --monitor all --app-bundle-id "$DRIVER_BUNDLE" --json \
     --format '%{monitor-id} %{window-title}' 2> /dev/null)
   jq -nc --argjson all "$vivaldi" --arg aero "$aero" --argjson screens "$1" '
+    # The title of a tab with no title is its URL, with or without the scheme.
+    def query: sub("[?#].*$"; "");
+    def host: sub("^[a-z-]+://(www\\.)?"; "");
+    def name: .title as $t | if ($t | host) == (.url | host) then ($t | query) else $t end;
     ($aero | fromjson? // []) as $aero
     | ($all | .windows |= map(select(.mode == "normal"))
         | [.windows[].id] as $ids | .tabs |= map(select(.window | IN($ids[])))) as $v
@@ -400,10 +404,10 @@ drv_panel() {
         uid: .id,
         pick: "\(.window) \(.id)",
         screen: ($list[.window] // 1),
-        title: .title,
-        line2: (.url | sub("^[a-z-]+://(www\\.)?"; "") | sub("[/?#].*$"; "")),
+        title: name,
+        line2: (.url | host | sub("[/?#].*$"; "")),
         line3: .space,
-        match: "\(.title) \(.url | sub("[?#].*$"; "")) \(.space)",
+        match: "\(name) \(.url | query) \(.space)",
         focused: (.id as $id | $focused | index($id) != null),
         image: (if .shot then {type: "file", src: .shot}
                 else {type: "symbol", src: "globe"} end)

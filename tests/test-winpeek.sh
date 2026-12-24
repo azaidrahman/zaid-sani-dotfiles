@@ -48,6 +48,8 @@ cat > "$TMP/bin/osascript" <<EOF
 #!/bin/bash
 if [ "\${1:-}" = "-l" ]; then
   # The request to quit an app: -l JavaScript -e <script> <pid>
+  # The modes of the Vivaldi windows: -l JavaScript -e <script> <bundle ID>
+  [ "\$3" = "-e" ] && [ "\$5" = com.vivaldi.Vivaldi ] && { cat "$TMP/modes.json" 2>/dev/null; exit; }
   [ "\$3" = "-e" ] && { kill "\$5"; exit 0; }
   [ \$# -le 3 ] && { cat "$TMP/cg.json" 2>/dev/null; exit 0; }
   shift 3; dir=\$1; shift
@@ -254,6 +256,26 @@ check "panel: close removes the row when the window is gone" "31 31,32,33 null" 
 check "panel: if the window stays, the panel closes and focuses it" "null  32" "$(panel close 32 | jq -r "$left")"
 check "panel: quit removes all the windows of the app" "32 32 null" "$(panel quit 31 | jq -r "$left")"
 check "panel: close does not take a window that AeroSpace does not manage" "77/500" "$(panel close 77/500 | jq -r .finish.args)"
+
+# The private windows of Vivaldi. 62 and 63 have the same title, so the pair is
+# not sure. on-focus does not ask Vivaldi, so it does not know the new window 64.
+viv() { mwin "$1" 3 1 9 Vivaldi "$2 - Vivaldi" | sed 's/com.test.Vivaldi/com.vivaldi.Vivaldi/'; }
+ids() { jq -r '[.rows[].uid] - ["77"] | sort | join(",")' "$WINPEEK_CACHE/state.json"; }
+echo '[{"mode":"normal","title":"Docs"},{"mode":"incognito","title":"Secret"},{"mode":"normal","title":"Same"},{"mode":"incognito","title":"Same"}]' > "$TMP/modes.json"
+echo "[$(viv 60 Docs),$(viv 61 Secret),$(viv 62 Same),$(viv 63 Same),$(mwin 50 5 1 5 Rex shell)]" > "$TMP/windows.json"
+panel refresh >/dev/null
+check "private: leave out the private windows, and the windows that are not sure" "50,60 0" \
+  "$(ids) $(ls "$WINPEEK_CACHE"/6[123].*.jpg 2>/dev/null | wc -l | tr -d ' ')"
+echo '[{"mode":"normal","title":"Docs"},{"mode":"normal","title":"New"}]' > "$TMP/modes.json"
+echo "[$(viv 60 'Other title'),$(viv 64 New)]" > "$TMP/windows.json"
+echo "64 9 com.vivaldi.Vivaldi" > "$WINPEEK_CACHE/last-focus"; echo "60 9 com.vivaldi.Vivaldi" > "$TMP/focused"
+"$WINPEEK" on-focus
+check "private: on-focus knows a window by its id, and takes no screenshot of a new one" "60 0" \
+  "$(ids) $(ls "$WINPEEK_CACHE"/64.*.jpg 2>/dev/null | wc -l | tr -d ' ')"
+rm "$TMP/modes.json"; panel refresh >/dev/null
+check "private: if Vivaldi does not answer, a new window stays out" "60" "$(ids)"
+echo '[{"mode":"normal","title":"A"},{"mode":"normal","title":"B"}]' > "$TMP/modes.json"; panel refresh >/dev/null
+check "private: with no private window, a new title is not a problem" "60,64" "$(ids)"
 
 rm -f "$TMP/windows.json"
 check "list: one item if AeroSpace does not answer" "AeroSpace does not answer" \
