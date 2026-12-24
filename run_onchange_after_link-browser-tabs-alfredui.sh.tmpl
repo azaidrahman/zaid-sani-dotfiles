@@ -1,0 +1,26 @@
+#!/bin/bash
+# Link /Users/Shared/browser-tabs.alfredui to the browser tab panel.
+#
+# Alfred syncs its workflows in iCloud, so all Macs read the same Alfred UI
+# path. The home directory is different on each Mac, and the Alfred UI object
+# needs an absolute path. Thus the workflow uses /Users/Shared/browser-tabs.alfredui,
+# and this link points it to ~/.local/share/browser-tabs/browser-tabs.alfredui on each Mac.
+{{ if eq .chezmoi.os "darwin" -}}
+set -euo pipefail
+
+TARGET="$HOME/.local/share/browser-tabs/browser-tabs.alfredui"
+LINK=/Users/Shared/browser-tabs.alfredui
+
+# If a real directory is at the link path, "ln -sfn" puts the link inside it.
+# Do not change a directory that this script did not make. All users can write
+# to /Users/Shared, and Alfred runs the scripts of the panel, so this is an
+# error. The sticky bit of /Users/Shared keeps other users from a change to
+# our link.
+if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
+  echo "link-browser-tabs-alfredui: $LINK is not a symlink" >&2
+  exit 1
+fi
+
+ln -sfn "$TARGET" "$LINK"
+echo "link-browser-tabs-alfredui: $LINK -> $TARGET"
+{{ end -}}

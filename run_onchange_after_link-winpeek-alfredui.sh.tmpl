@@ -12,10 +12,13 @@ TARGET="$HOME/.local/share/winpeek/winpeek.alfredui"
 LINK=/Users/Shared/winpeek.alfredui
 
 # If a real directory is at the link path, "ln -sfn" puts the link inside it.
-# Do not change a directory that this script did not make.
+# Do not change a directory that this script did not make. All users can write
+# to /Users/Shared, and Alfred runs the scripts of the panel, so this is an
+# error. The sticky bit of /Users/Shared keeps other users from a change to
+# our link.
 if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
-  echo "link-winpeek-alfredui: $LINK is not a symlink, skipping"
-  exit 0
+  echo "link-winpeek-alfredui: $LINK is not a symlink" >&2
+  exit 1
 fi
 
 ln -sfn "$TARGET" "$LINK"

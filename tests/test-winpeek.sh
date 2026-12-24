@@ -14,6 +14,7 @@ fail=0
 
 mkdir -p "$TMP/bin"
 export WINPEEK_CACHE="$TMP/cache"
+export PANEL_LIB="$repo_root/dot_local/share/alfred-lists/panel.sh"
 export PATH="$TMP/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 # The stub of aerospace prints $TMP/windows.json, or fails if the file is
@@ -27,6 +28,8 @@ case "\$*" in
   *--focused*app-pid*) cat "$TMP/focused" 2>/dev/null ;;
   *--focused*) cut -d' ' -f1 "$TMP/focused" 2>/dev/null ;;
   focus*) echo "\$*" >> "$TMP/focus.log" ;;
+  # Window 30 closes. The other windows stay, as if the app asks a question.
+  close*30) jq -c 'map(select(."window-id" != 30))' "$TMP/windows.json" > "$TMP/w" && mv "$TMP/w" "$TMP/windows.json" ;;
 esac
 EOF
 # The stub of screencapture writes the window ID to the file. It fails for
@@ -44,6 +47,8 @@ EOF
 cat > "$TMP/bin/osascript" <<EOF
 #!/bin/bash
 if [ "\${1:-}" = "-l" ]; then
+  # The request to quit an app: -l JavaScript -e <script> <pid>
+  [ "\$3" = "-e" ] && { kill "\$5"; exit 0; }
   [ \$# -le 3 ] && { cat "$TMP/cg.json" 2>/dev/null; exit 0; }
   shift 3; dir=\$1; shift
   for pid in "\$@"; do echo "icon \$pid" > "\$dir/\$pid.png"; echo "\$pid" >> "$TMP/icons.log"; done
@@ -98,20 +103,20 @@ echo "40 4 com.test.Mail" > "$TMP/focused"
 check "capture writes one file for each window, Wine window too" 5 "$(ls "$WINPEEK_CACHE"/*.jpg | wc -l | tr -d ' ')"
 check "capture adds the app icon to the screenshot" "77 icon 500" "$(cat "$WINPEEK_CACHE"/77.*.jpg | tr '\n' ' ' | sed 's/ $//')"
 
-# A second capture adds a new screenshot. It removes an old screenshot after
-# one minute, and keeps the old one of a window that it cannot capture. It
+# The next captures add new screenshots. A capture removes a screenshot one
+# minute after a newer one replaced it, and keeps the old one of a window that it cannot capture. It
 # removes the screenshot of a closed window and the icon of an app that quit.
 # It does not read the icons again.
 old10=$(ls "$WINPEEK_CACHE"/10.*.jpg)
 old20=$(ls "$WINPEEK_CACHE"/20.*.jpg)
-touch -t "$(date -v-2M +%Y%m%d%H%M.%S)" "$old10"
+echo older > "$WINPEEK_CACHE/10.1.jpg"
+touch -t "$(date -v-2M +%Y%m%d%H%M.%S)" "$old10" "$WINPEEK_CACHE/10.1.jpg"
 echo 20 > "$TMP/fail"
 : > "$TMP/icons.log"
 echo "[$(win 30 web 3 Vivaldi Docs),$(win 10 2 1 Slack ''),$(win 20 10 2 Rex shell)]" > "$TMP/windows.json"
 "$WINPEEK" capture
-new10=$(ls "$WINPEEK_CACHE"/10.*.jpg)
-check "capture removes a screenshot after one minute, not before" "1 yes 2" \
-  "$(ls "$WINPEEK_CACHE"/10.*.jpg | wc -l | tr -d ' ') $([ "$new10" != "$old10" ] && echo yes) $(ls "$WINPEEK_CACHE"/30.*.jpg | wc -l | tr -d ' ')"
+check "capture removes a screenshot one minute after its replacement, not before" "2 yes gone 2" \
+  "$(ls "$WINPEEK_CACHE"/10.*.jpg | wc -l | tr -d ' ') $([ -e "$old10" ] && echo yes) $([ -e "$WINPEEK_CACHE/10.1.jpg" ] || echo gone) $(ls "$WINPEEK_CACHE"/30.*.jpg | wc -l | tr -d ' ')"
 check "a failed capture keeps the old screenshot" "$old20" "$(ls "$WINPEEK_CACHE"/20.*.jpg)"
 check "capture removes the screenshot of a closed window" "" "$(ls "$WINPEEK_CACHE"/40.*.jpg 2>/dev/null)"
 check "capture reads only new icons, and removes the icon of an app that quit" " 1 2 3 500" \
@@ -198,7 +203,9 @@ check "on-focus takes no screenshot from a record with no bundle ID" "0" \
 # gives its screen.
 mwin() { win "$1" "$2" "$4" "$5" "$6" | sed "s/^{/{\"monitor-id\":$3,/"; }
 echo '[{"monitor-id":2,"monitor-appkit-nsscreen-screens-id":1},{"monitor-id":1,"monitor-appkit-nsscreen-screens-id":2}]' > "$TMP/monitors.json"
-echo '[{"id":77,"pid":500,"owner":"Game.exe","title":"Game","w":960,"h":572,"screen":1}]' > "$TMP/cg.json"
+echo '[{"id":30,"title":"","w":9,"h":9,"screen":2},{"id":10,"title":"","w":9,"h":9,"screen":2},
+ {"id":77,"pid":500,"owner":"Game.exe","title":"Game","w":960,"h":572,"screen":1},
+ {"id":50,"title":"","w":9,"h":9,"screen":1}]' > "$TMP/cg.json"
 echo "[$(mwin 30 3 1 3 Vivaldi Docs),$(mwin 10 1 1 1 Slack '{file:/x}'),$(mwin 50 5 2 5 Rex shell)]" > "$TMP/windows.json"
 echo "10 1 com.test.Slack" > "$TMP/focused"
 panel() { "$WINPEEK" panel "$@"; }
@@ -212,6 +219,8 @@ check "panel: it opens from the state, the first window is the selection" \
   "$(panel open | jq -r '"\([.. | objects | select(.region? == null and .font?.weight == "semibold") | .text] | join(",")) \(.variables.active) \(.variables.screen_1_row)"')"
 check "panel: a title is not a placeholder of Alfred UI" "{ file:/x}" \
   "$(panel open | jq -r '.. | objects | select(.uid? == "10") | .["row_title.text"]')"
+check "panel: the focused window has a border, and the front window of the other screen" "10 77" \
+  "$(panel open | jq -r '[.. | objects | select(."cell.border"? and .uid?) | .uid] | join(" ")')"
 check "panel: a row uses the small copy of the screenshot" "yes" \
   "$(panel open | jq -r '.. | objects | select(.uid? == "30") | .["row_image.image"].src' | grep -q "/thumbs/30\." && echo yes)"
 check "panel: a refresh with no change does nothing" "{}" "$(panel refresh)"
@@ -223,8 +232,28 @@ check "panel: with one screen that has a match, right does nothing" "{}" "$(pane
 echo "[$(mwin 30 3 1 3 Vivaldi News),$(mwin 50 5 2 5 Rex shell)]" > "$TMP/windows.json"
 check "panel: a refresh keeps the search and the selected row" "0 1 {var:screen_2_row}" \
   "$(panel refresh | jq -r '.update.ids | "\(.screen_1.data.src | length) \(.screen_2.data.src | length) \(.screen_2.select)"')"
+# A new screenshot comes before the new state. The panel can open, or stay open,
+# between the two, so the old file must stay.
+age() { touch -t "$(date -v-2M +%Y%m%d%H%M.%S)" "$@"; }
+used=$(jq -r '.rows[] | select(.uid == "30") | .image.src' "$WINPEEK_CACHE/state.json")
+age "$WINPEEK_CACHE"/*.jpg "$WINPEEK_CACHE"/thumbs/*.jpg
+"$WINPEEK" capture-one 2000000000000 30 3
+age "$WINPEEK_CACHE"/*.jpg "$WINPEEK_CACHE"/thumbs/*.jpg
+"$WINPEEK" capture-one 2000000000001 30 3
+check "a new screenshot keeps the file that the panel shows" "yes" "$([ -e "$used" ] && echo yes)"
 check "panel: Enter uses the list that has a selection, or does nothing" "77/500 {}" \
   "$(panel pick null '' 77/500 '' | jq -r .finish.args) $(panel pick '' null)"
+
+# Two windows of one app, which is a real process that the test can quit.
+sleep 60 & app=$!
+disown "$app"
+echo "[$(mwin 30 3 1 3 Vivaldi News),$(mwin 31 3 1 $app Notes A),$(mwin 32 3 1 4 Mail Inbox),$(mwin 33 3 1 $app Notes B)]" > "$TMP/windows.json"
+"$WINPEEK" capture; panel open >/dev/null
+left='"\(.variables.screen_1_row) \([.update.ids.screen_1.data.src[]?.uid] | join(",")) \(.finish.args)"'
+check "panel: close removes the row when the window is gone" "31 31,32,33 null" "$(panel close 30 '' | jq -r "$left")"
+check "panel: if the window stays, the panel closes and focuses it" "null  32" "$(panel close 32 | jq -r "$left")"
+check "panel: quit removes all the windows of the app" "32 32 null" "$(panel quit 31 | jq -r "$left")"
+check "panel: close does not take a window that AeroSpace does not manage" "77/500" "$(panel close 77/500 | jq -r .finish.args)"
 
 rm -f "$TMP/windows.json"
 check "list: one item if AeroSpace does not answer" "AeroSpace does not answer" \

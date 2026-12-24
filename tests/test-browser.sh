@@ -81,6 +81,7 @@ case "$*" in
     for last; do :; done
     case "$last" in http*) echo "new-window $last" >> "$STUB_LOG" ;; esac
     echo 777; exit 0 ;;
+  *vivaldi.js*panel) cat "$STUB_DIR/viv-panel.json"; exit 0 ;;
   *vivaldi.js*windows) printf '%s\n' "$STUB_VIV"; exit 0 ;;
   *vivaldi.js*window-empty*) echo "$STUB_EMPTY"; exit 0 ;;
   *vivaldi.js*window-title*) echo "$STUB_WTITLE"; exit 0 ;;
@@ -103,16 +104,18 @@ EOF
 # aerospace: the window ids are in $STUB_DIR/windows, the titles in
 # $STUB_TITLES, and the focused window in $STUB_FOCUSED. Each line of
 # $STUB_TITLES is "<id>|<workspace is focused>|<workspace is visible>|<title>".
-# Other calls go to the log.
+# With --json, it prints $STUB_DIR/aero.json. Other calls go to the log.
 cat > "$TMP/bin/aerospace" <<'EOF'
 #!/bin/sh
 case "$1" in
   list-windows)
     case "$*" in
+      *--json*) cat "$STUB_DIR/aero.json" ;;
       *--focused*) echo "$STUB_FOCUSED" ;;
       *window-title*) printf '%s\n' "$STUB_TITLES" ;;
       *) cat "$STUB_DIR/windows" ;;
     esac ;;
+  list-monitors) cat "$STUB_DIR/monitors.json" 2> /dev/null ;;
   *) echo "aerospace $*" >> "$STUB_LOG" ;;
 esac
 EOF
@@ -138,15 +141,17 @@ chmod +x "$TMP/bin/notifier" "$TMP/bin/osascript" "$TMP/bin/aerospace" "$TMP/bin
 # The result is the stdout, the log of the stubs, and the state file after
 # the run: "out=<stdout> log=<log> state=<state>". For the Vivaldi driver,
 # set BROWSER_DRIVER=vivaldi and the STUB_* values of the stubs above. The
-# AeroSpace windows start as the one window 10.
+# AeroSpace windows start as the one window 10. "out" keeps the stdout for a
+# later check.
 run() {
-  local label=$1 want_status=$2 expect=$3 forbid=$4 before=$5 out status actual part ok=1
+  local label=$1 want_status=$2 expect=$3 forbid=$4 before=$5 status actual part ok=1
   shift 5
   : > "$TMP/log"
   echo 10 > "$TMP/windows"
   rm -f "$state/current"
   [ "$before" = - ] || printf '%s\n' "$before" > "$state/current"
   out=$(env -i HOME="$TMP/home" PATH="$TMP/bin:/usr/bin:/bin" \
+    PANEL_LIB="$repo_root/dot_local/share/alfred-lists/panel.sh" \
     BROWSER_HOME="$home" BROWSER_NOTIFIER="$TMP/bin/notifier" \
     XDG_STATE_HOME="$TMP/state" KARABINER_CLI=/usr/bin/true STUB_LOG="$TMP/log" STUB_DIR="$TMP" \
     AEROSPACE_BIN="$TMP/bin/aerospace" VIVALDI_PREFS="$TMP/viv-prefs.json" \
@@ -402,5 +407,41 @@ js_check "shots: remove the screenshots of closed tabs, and from before the star
     const left = ObjC.deepUnwrap(\$.NSFileManager.defaultManager.contentsOfDirectoryAtPathError('$shots', null));
     return [[...map.keys()].join(), left.join()].join('|');
   })()"
+
+js_check "screenOf: the screen with the largest part of the window, also below the first screen" "1,2,3" \
+  "(() => {
+    const f = (x, y) => ({ origin: { x, y }, size: { width: 100, height: 100 } });
+    const frames = [f(0, 0), f(100, 0), f(0, -100)];
+    return [[10, 10], [80, 0], [0, 120]].map(([x, y]) => screenOf({ x, y, width: 90, height: 90 }, frames)).join();
+  })()"
+
+# The tab panel. Window 9 shows "Docs", and AeroSpace has it on screen 1, but
+# its position is on screen 2 (a hidden workspace). Two windows have the title
+# "Same", so the position gives the screen of window 8. Window 10 is on the
+# screen of window 9, so the two lists are in one box. It is in front.
+echo '[{"monitor-id":1,"monitor-appkit-nsscreen-screens-id":1},{"monitor-id":2,"monitor-appkit-nsscreen-screens-id":2},{"monitor-id":3,"monitor-appkit-nsscreen-screens-id":3}]' > "$TMP/monitors.json"
+echo '[{"monitor-id":1,"window-title":"News - Vivaldi"},{"monitor-id":1,"window-title":"Docs - Vivaldi"},{"monitor-id":1,"window-title":"Same - Vivaldi"},{"monitor-id":3,"window-title":"Same - Vivaldi"}]' > "$TMP/aero.json"
+cat > "$TMP/viv-panel.json" <<'EOF'
+{"windows":[{"id":"10","title":"News","active":"101","screen":1},{"id":"9","title":"Docs","active":"91","screen":2},{"id":"8","title":"Same","active":"81","screen":2}],
+ "tabs":[{"id":"91","window":"9","title":"Docs","url":"https://www.docs.example/a?b","space":"Work","shot":null},
+  {"id":"92","window":"9","title":"Mail","url":"https://mail.example/","space":"Work","shot":"/s/92-1.jpg"},
+  {"id":"81","window":"8","title":"Same","url":"https://same.example","space":"No workspace","shot":null},
+  {"id":"101","window":"10","title":"News","url":"https://news.example","space":"Work","shot":null}]}
+EOF
+BROWSER_DRIVER=vivaldi
+panel_state="$TMP/home/Library/Caches/browser/panel/state.json"
+run "panel: refresh builds the lists" 0 '"id":"screen_1";;"id":"screen_3"' '"id":"screen_4"' - panel refresh
+got=$(printf '%s' "$out" | jq -r '[.replace.ids.screens.components[] | "\(.components[0].text):\([.. | objects | select(.type? == "dataview") | .id] | join("+"))"] | join(" ")')
+want="Left screen:screen_1+screen_2 Middle screen:screen_3"
+if [ "$got" = "$want" ]; then echo "ok   - panel: the windows of one screen are in one box"
+else printf 'FAIL - panel: the windows of one screen are in one box\n      want: %s\n      got:  %s\n' "$want" "$got"; fail=1; fi
+got=$(jq -r '"\([.screens[] | "\(.group)/\(.name)"] | join(",")) \([.rows[] | "\(.screen):\(.pick):\(.line2):\(.focused)"] | join(","))"' "$panel_state")
+want="Left screen/Window 1,Left screen/Window 2,Middle screen/Window 1 1:9 91:docs.example:false,1:9 92:mail.example:false,3:8 81:same.example:true,2:10 101:news.example:true"
+if [ "$got" = "$want" ]; then echo "ok   - panel: each window has a list, on its screen"
+else printf 'FAIL - panel: each window has a list, on its screen\n      want: %s\n      got:  %s\n' "$want" "$got"; fail=1; fi
+run "panel: ⌘↩ asks for a new window" 0 '{"finish":{"args":"9 92","variables":{"window":"new"}}}' - - \
+  panel pick --new "9 92" "" null
+run "panel: close removes the row, and selects the next one" 0 '"screen_1_row":"92"' '"uid":"91"' - \
+  panel close "9 91"
 
 exit "$fail"

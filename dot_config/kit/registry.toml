@@ -343,6 +343,8 @@ deployed = [
 files = [
   "dot_local/bin/executable_winpeek",
   "dot_local/share/winpeek",
+  # The browser tab panel uses it too.
+  "dot_local/share/alfred-lists",
   "run_onchange_after_link-winpeek-alfredui.sh.tmpl",
   "tests/test-winpeek.sh",
 ]
@@ -376,6 +378,10 @@ name = "browser"
 about = "Send actions to the active browser, and find its tabs and bookmarks"
 keys = ["hyper -", "hyper ="]
 alfred = ["com.zaid.browser-bookmarks", "com.zaid.browser-tabs"]
+deployed = [
+  "~/Library/Caches/browser",
+  "/Users/Shared/browser-tabs.alfredui",
+]
 # vivaldi-watch owns drivers/vivaldi.js, so this list names the other paths.
 files = [
   "dot_config/browser/config.sh",
@@ -383,6 +389,8 @@ files = [
   "dot_config/browser/drivers/vivaldi.sh",
   "dot_config/browser/lib",
   "dot_local/bin/executable_browser",
+  "dot_local/share/browser-tabs",
+  "run_onchange_after_link-browser-tabs-alfredui.sh.tmpl",
   "tests/test-browser.sh",
 ]
 

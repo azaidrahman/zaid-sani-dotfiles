@@ -361,6 +361,56 @@ drv_tabs() {
   viv_js tabs
 }
 
+# drv_panel <screens>: print the state of the tab panel (see panel.sh). The
+# screens come from panel_screens. Fail if Vivaldi is not running.
+# The screen of a tab is the AeroSpace monitor of its window. Pair the windows
+# by the title of the active tab. If the pair is not sure, use the position of
+# the window. AeroSpace moves the windows of a hidden workspace to a corner of
+# the screen, so the position alone can be wrong.
+# Each window has its own list, in the box of its screen. The panel shows only
+# the windows that have tabs. Enter works for 8 lists (see ui.json).
+drv_panel() {
+  local vivaldi aero
+  pgrep -x Vivaldi > /dev/null || return 1
+  vivaldi=$(viv_js panel) || return 1
+  aero=$("$AEROSPACE_BIN" list-windows --monitor all --app-bundle-id "$DRIVER_BUNDLE" --json \
+    --format '%{monitor-id} %{window-title}' 2> /dev/null)
+  jq -nc --argjson v "$vivaldi" --arg aero "$aero" --argjson screens "$1" '
+    ($aero | fromjson? // []) as $aero
+    | ($v.windows | map(. as $w
+        | [$aero[] | select(."window-title" == $w.title + " - Vivaldi") | ."monitor-id"] as $pairs
+        | {(.id): (if ($pairs | unique | length) == 1 then $pairs[0]
+                   else ([$screens[] | select(.ns == $w.screen) | .id][0] // $screens[0].id) end)})
+        | add // {}) as $place
+    # Sort by the id of the window, because the order from front to back
+    # changes each time that the user goes to a different window.
+    | ([$screens[] as $s
+        | [$v.windows[].id | select($place[.] == $s.id) | select(. as $w | any($v.tabs[]; .window == $w))]
+        | sort_by(tonumber) | to_entries[]
+        | {window: .value, name: "Window \(.key + 1)", group: $s.name}]
+        | to_entries | map({id: (.key + 1)} + .value)) as $lists
+    | ($lists | map({(.window): .id}) | add // {}) as $list
+    # The focused tab of a screen is the active tab of its front window.
+    | ($v.windows | map({place: $place[.id], active}) | group_by(.place) | map(.[0].active)) as $focused
+    | ($v.tabs | map({
+        uid: .id,
+        pick: "\(.window) \(.id)",
+        screen: ($list[.window] // 1),
+        title: .title,
+        line2: (.url | sub("^[a-z-]+://(www\\.)?"; "") | sub("[/?#].*$"; "")),
+        line3: .space,
+        match: "\(.title) \(.url) \(.space)",
+        focused: (.id as $id | $focused | index($id) != null),
+        image: (if .shot then {type: "file", src: .shot}
+                else {type: "symbol", src: "globe"} end)
+      })) as $rows
+    | {
+        noun: "tab",
+        screens: (if $lists == [] then [{id: 1, name: $screens[0].name}] else $lists end),
+        rows: $rows
+      }'
+}
+
 # drv_close_tab <window id> <tab id>: close the tab.
 drv_close_tab() {
   viv_js close "$1" "$2" > /dev/null

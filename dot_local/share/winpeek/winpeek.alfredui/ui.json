@@ -76,6 +76,34 @@
               "{var:active}"
             ]
           }
+        },
+        {
+          "shortcut": "⌘⌫",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "close",
+              "{value:screen_1.selected.pick}",
+              "{value:screen_2.selected.pick}",
+              "{value:screen_3.selected.pick}",
+              "{value:screen_4.selected.pick}"
+            ]
+          }
+        },
+        {
+          "shortcut": "⇧⌘⌫",
+          "action": {
+            "type": "script",
+            "src": "scripts/winpeek-ui",
+            "args": [
+              "quit",
+              "{value:screen_1.selected.pick}",
+              "{value:screen_2.selected.pick}",
+              "{value:screen_3.selected.pick}",
+              "{value:screen_4.selected.pick}"
+            ]
+          }
         }
       ],
       "components": [
@@ -117,10 +145,10 @@
                 "src": "scripts/winpeek-ui",
                 "args": [
                   "pick",
-                  "{value:screen_1.selected.win}",
-                  "{value:screen_2.selected.win}",
-                  "{value:screen_3.selected.win}",
-                  "{value:screen_4.selected.win}"
+                  "{value:screen_1.selected.pick}",
+                  "{value:screen_2.selected.pick}",
+                  "{value:screen_3.selected.pick}",
+                  "{value:screen_4.selected.pick}"
                 ]
               }
             }
@@ -137,7 +165,7 @@
         },
         {
           "type": "label",
-          "text": "↑ ↓  window     ← →  screen     ↩  go to the window",
+          "text": "↑ ↓  window     ← →  screen     ↩  open     ⌘⌫  close     ⇧⌘⌫  quit app",
           "textalign": "centre",
           "colour": "secondaryLabelColor",
           "font": {
