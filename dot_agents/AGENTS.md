@@ -63,6 +63,49 @@ inside it.
 
 ## Approval before git history changes
 
+The location of the repository sets the rule. A worktree has the same rule as
+its repository.
+
+| Repository | Rule |
+|---|---|
+| `~/.local/share/chezmoi`, or in `~/projects/personal/` | Personal repositories |
+| All other repositories | All other repositories |
+
+### Personal repositories
+
+Do these steps without my approval when the work is complete:
+
+1. Run the tests that cover the change. For the chezmoi repository, also use
+   the `verify-dotfiles` skill.
+2. Read the full diff. Look for secrets and company values. Leave out each
+   change that this session did not make.
+3. Commit on the branch.
+4. Merge the branch into the local `main`.
+5. If the merge is complete and no check needs me, remove the worktree and the
+   local branch.
+
+If a test fails, if the merge has a conflict, or if the diff has a secret or a
+company value, stop and tell me. This applies also when the failure is not
+related to the change.
+
+If a check needs me, for example a key press, do steps 1 to 4. Then ask me to
+do the check. Do step 5 after I confirm the result. If the result is wrong,
+fix it on the same branch.
+
+Always ask before you do one of these actions, also when a skill tells you to
+do it:
+
+- Push, open a pull request, or delete a remote branch.
+- Delete work that is not in `main`, or change commits that are pushed.
+- Change another machine.
+
+At the end, tell me the commits that are on `main` and not pushed. You do not
+need the message file for these commits.
+
+For a pull request, use the pull request file. See below.
+
+### All other repositories
+
 Do not commit, push, merge, or open a pull request without my approval.
 This applies when the work is complete and the tests pass. It applies when
 a skill tells you to commit. It applies when I approved the plan, because
@@ -85,7 +128,7 @@ and stop. Open the pull request only after I approve the draft.
 
 ### The message file
 
-Always write the proposed commit message to this file:
+When you ask me to approve a commit, write the proposed message to this file:
 
 ```bash
 "$(git rev-parse --absolute-git-dir)/CLAUDE_COMMIT_MSG"
