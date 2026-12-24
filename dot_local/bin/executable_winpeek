@@ -50,7 +50,7 @@
 #
 # The screenshots can show private text. The cache directory has mode 0700.
 # winpeek takes no screenshot of the windows of the apps in SKIP_APPS, for
-# example 1Password.
+# example 1Password. It also leaves out the private windows of Vivaldi.
 #
 # The Alfred workflow is in the Alfred sync folder. It holds only info.plist
 # and the icon. This script is in chezmoi.
@@ -87,6 +87,11 @@ THUMBS="$CACHE/thumbs"
 # secrets. The list shows the app icon for such a window. Separate the bundle
 # IDs with spaces.
 SKIP_APPS="${WINPEEK_SKIP_APPS-com.1password.1password}"
+# winpeek leaves out the private windows of Vivaldi. A window is private, or
+# not, for its full life. This file has "<pid>/<window id>" and "normal" or
+# "private" for each window that winpeek knows. It has no titles.
+VIVALDI=com.vivaldi.Vivaldi
+VIVALDI_KINDS="$CACHE/vivaldi-windows"
 SELF="${BASH_SOURCE[0]}"
 
 aero_windows() {
@@ -178,6 +183,7 @@ JXA
 # subrole is AXUnknown and not AXStandardWindow. Such a window has no
 # workspace. Skip the windows with no title, and the small ones, because
 # those are helper windows.
+# Leave out the private windows of Vivaldi (see leave_out_private).
 # Return 1 if AeroSpace does not answer.
 all_windows() {
   local cg_file aero cg
@@ -204,7 +210,53 @@ all_windows() {
     | ($cg | map(select(.screen != null and (.id as $id | $ids | index($id) != null)))
         | group_by(.screen) | map(.[0].id)) as $front
     | map(.front = (."window-id" as $id | $front | index($id) != null))
-  '
+  ' | leave_out_private
+}
+
+# Print the mode and the title of the active tab of each window of Vivaldi, as
+# JSON. Fail if a window opened or closed at the same time, or after 2 seconds,
+# because the panel waits for the answer.
+vivaldi_modes() {
+  perl -e 'alarm 2; exec @ARGV' osascript -l JavaScript -e 'function run(argv) {
+    const w = Application(argv[0]).windows;
+    const ids = w.id(), modes = w.mode(), titles = w.activeTab.title();
+    if (String(w.id()) !== String(ids)) throw new Error("changed");
+    return JSON.stringify(ids.map((id, i) => ({mode: modes[i], title: titles[i] || ""})));
+  }' "$VIVALDI" 2>/dev/null
+}
+
+# Read the JSON array of the windows, and print it without the private windows
+# of Vivaldi. Only Vivaldi knows the mode of a window, and it does not give the
+# window id of macOS. Thus pair a new window by its title. If the pair is not
+# sure, also leave out the window. The next refresh of the panel tries again.
+# With NO_VIVALDI=1, do not ask Vivaldi: AeroSpace starts "on-focus", and macOS
+# would ask the user if AeroSpace can control Vivaldi.
+leave_out_private() {
+  local windows kinds="" modes=""
+  windows=$(cat)
+  [ -r "$VIVALDI_KINDS" ] && kinds=$(<"$VIVALDI_KINDS")
+  if [ -z "${NO_VIVALDI:-}" ] && jq -e --arg app "$VIVALDI" --arg kinds "$kinds" '
+    ($kinds | split("\n") | map(split(" ")[0])) as $known
+    | any(.[]; ."app-bundle-id" == $app and ("\(."app-pid")/\(."window-id")" | IN($known[]) | not))
+  ' <<<"$windows" >/dev/null; then
+    modes=$(vivaldi_modes)
+    kinds=$(jq -r --arg app "$VIVALDI" --arg kinds "$kinds" --arg modes "$modes" '
+      ($kinds | split("\n") | map(select(. != "") | split(" ") | {(.[0]): .[1]}) | add // {}) as $known
+      | ($modes | fromjson? // []) as $modes
+      | map(select(."app-bundle-id" == $app)) as $w
+      # With no private window, the titles are not necessary.
+      | ($modes != [] and ($w | length) <= ($modes | length) and all($modes[]; .mode == "normal")) as $all
+      | $w[] | "\(."app-pid")/\(."window-id")" as $key
+      | (."window-title" | sub(" - Vivaldi$"; "")) as $title
+      | ([$modes[] | select(.title == $title) | .mode == "normal"] | unique) as $match
+      | ($known[$key] // (if $all or $match == [true] then "normal"
+                          elif $match == [false] then "private" else empty end)) as $kind
+      | "\($key) \($kind)"' <<<"$windows")
+    printf '%s\n' "$kinds" >"$VIVALDI_KINDS.$$" && mv -f "$VIVALDI_KINDS.$$" "$VIVALDI_KINDS"
+  fi
+  jq -c --arg app "$VIVALDI" --arg kinds "$kinds" '($kinds | split("\n")) as $kinds
+    | map(select(."app-bundle-id" != $app
+        or ("\(."app-pid")/\(."window-id") normal" | IN($kinds[]))))' <<<"$windows"
 }
 
 now() { date +%s; }
@@ -478,10 +530,11 @@ cmd_on_focus() {
   read -r id pid bundle 2>/dev/null <"$LAST_FOCUS"
   printf '%s\n' "$current" >"$LAST_FOCUS"
   if [ -n "${id:-}" ] && [ "$id" != "${current%% *}" ] && [ -n "${bundle:-}" ] \
-    && ! skipped_app "$bundle"; then
+    && ! skipped_app "$bundle" \
+    && { [ "$bundle" != "$VIVALDI" ] || grep -qx "$pid/$id normal" "$VIVALDI_KINDS" 2>/dev/null; }; then
     capture_pairs "$id $pid"
   fi
-  windows=$(all_windows) && write_state "$windows"
+  windows=$(NO_VIVALDI=1 all_windows) && write_state "$windows"
 }
 
 panel_refresh() {
