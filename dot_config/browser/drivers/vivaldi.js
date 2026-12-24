@@ -638,6 +638,7 @@ function run(argv) {
       const ids = w.id();
       const actives = w.activeTab.id();
       const titles = w.activeTab.title();
+      const modes = w.mode();
       const bounds = w.bounds();
       const frames = ObjC.unwrap($.NSScreen.screens).map((x) => x.frame);
       return JSON.stringify({
@@ -648,6 +649,7 @@ function run(argv) {
             // See check 8 in vivaldi.sh.
             title: titles[i] || (t && isHidden(t.url) ? 'Start Page' : ''),
             active: String(actives[i]),
+            mode: modes[i],
             screen: screenOf(bounds[i], frames),
           };
         }),
