@@ -15,6 +15,9 @@
 #   winpeek panel move <left|right> <id of the active list>
 #                                  Go to the list of the next screen.
 #   winpeek panel pick <id>...     Close the panel, and focus the window.
+#   winpeek panel close <id>...    Close the window, and keep the panel open.
+#   winpeek panel quit <id>...     Quit the app of the window, and keep the
+#                                  panel open.
 #
 # Hyper+F opens the panel. It has one list for each screen (monitor), from
 # left to right. The panel is in ~/.local/share/winpeek/winpeek.alfredui. The
@@ -41,8 +44,9 @@
 #
 # Each screenshot has a new file name (<window id>.<time>.jpg). Alfred keeps
 # images in a cache by path, so a file with the same name can show an old
-# image. An old screenshot stays for one minute, because Alfred can read it
-# after the list prints its path.
+# image. An old screenshot stays for one minute after a new one replaces it,
+# because Alfred can read it after the list prints its path. A file that the
+# panel names stays longer (see panel_clean_shots in panel.sh).
 #
 # The screenshots can show private text. The cache directory has mode 0700.
 # winpeek takes no screenshot of the windows of the apps in SKIP_APPS, for
@@ -71,11 +75,12 @@ LOCK="$CACHE/capture.lock"
 STAMP="$CACHE/last-capture"
 # The window that had the focus last, as "<window id> <pid> <bundle id>".
 LAST_FOCUS="$CACHE/last-focus"
-# The windows and the screens, for the panel.
-STATE="$CACHE/state.json"
-# The state that the panel shows now, and the words in its search field.
-SHOWN="$CACHE/panel-shown.json"
-QUERY="$CACHE/panel-query"
+# The files and the functions of the panel (see panel.sh).
+PANEL_DIR=$CACHE
+# shellcheck disable=SC2034 # panel.sh uses it.
+PANEL_SCRIPT=scripts/winpeek-ui
+# shellcheck source=dot_local/share/alfred-lists/panel.sh
+. "${PANEL_LIB:-$HOME/.local/share/alfred-lists/panel.sh}"
 # Small copies of the screenshots. Alfred reads them much faster.
 THUMBS="$CACHE/thumbs"
 # winpeek takes no screenshot of the windows of these apps, because they show
@@ -192,6 +197,13 @@ all_windows() {
                      and .title != "" and .w >= 100 and .h >= 100))
         | map({"window-id": .id, workspace: null, "monitor-id": null, screen: .screen, "app-pid": .pid, "app-name": .owner,
                "app-bundle-id": .bundle, "app-bundle-path": null, "window-title": .title}))
+    # macOS lists the windows from front to back. "front" is true for the first
+    # window of each screen. The windows of a hidden workspace are off the
+    # screen, so their center is on no screen.
+    | map(."window-id") as $ids
+    | ($cg | map(select(.screen != null and (.id as $id | $ids | index($id) != null)))
+        | group_by(.screen) | map(.[0].id)) as $front
+    | map(.front = (."window-id" as $id | $front | index($id) != null))
   '
 }
 
@@ -266,7 +278,8 @@ capture_one() {
     mkdir -p "$THUMBS"
     sips -Z 480 "$tmp" --out "$THUMBS/$id.$stamp.jpg" >/dev/null 2>&1
     mv -f "$tmp" "$shot"
-    find "$CACHE" "$THUMBS" -maxdepth 1 -name "$id.*.jpg" ! -name "$id.$stamp.jpg" -mmin +1 -delete
+    panel_clean_shots "$shot" "$CACHE/$id".*.jpg
+    panel_clean_shots "$THUMBS/$id.$stamp.jpg" "$THUMBS/$id".*.jpg
   else
     rm -f "$tmp"
   fi
@@ -330,14 +343,11 @@ capture_later() {
   fi
 }
 
-# Write the state file from the JSON array of the windows. The state has the
-# screens from left to right, and the windows in the order of the lists: by
-# workspace, then the windows that AeroSpace does not manage, then the
-# focused window.
+# Write the state file of the panel from the JSON array of the windows. The
+# order of the rows is: by workspace, then the windows that AeroSpace does not
+# manage, then the focused window.
 write_state() {
-  local windows=$1 monitors focused id image shots="" tmp
-  monitors=$(aerospace list-monitors --json \
-    --format '%{monitor-id} %{monitor-appkit-nsscreen-screens-id}' 2>/dev/null)
+  local windows=$1 focused id image shots=""
   focused=$(aerospace list-windows --focused --format '%{window-id}' 2>/dev/null)
   for id in $(window_pairs "$windows" | cut -d' ' -f1); do
     shot_for "$id" || continue
@@ -345,44 +355,41 @@ write_state() {
     [ -s "$image" ] || image=$SHOT
     shots+="$id"$'\t'"$image"$'\n'
   done
-  tmp=$(mktemp "$CACHE/state.XXXXXX") || return 1
-  jq -nc --argjson w "$windows" --arg monitors "$monitors" --arg shotlines "$shots" \
+  jq -nc --argjson w "$windows" --argjson screens "$(panel_screens)" --arg shotlines "$shots" \
     --arg focused "$focused" '
     ($shotlines | split("\n") | map(select(length > 0) | split("\t") | {(.[0]): .[1]})
       | add // {}) as $shots
-    | ($monitors | fromjson? // []
-        | map({id: ."monitor-id", ns: ."monitor-appkit-nsscreen-screens-id"}) | sort_by(.id)) as $m
-    | (if $m == [] then [{id: 1, ns: 1}] else $m end) as $m
+    # The window that has the keyboard focus is the focused one of its screen.
+    # On the other screens it is the front window.
+    | def screen: .screen as $ns
+        | (."monitor-id" // ($screens[] | select(.ns == $ns) | .id) // $screens[0].id) as $id
+        | if any($screens[]; .id == $id) then $id else $screens[0].id end;
+    ([$w[] | select((."window-id" | tostring) == $focused) | screen][0]) as $here
     | {
-        screens: ($m | length as $n | to_entries | map({
-          id: .value.id,
-          name: (if $n == 1 then "Screen"
-                 elif $n <= 3 and .key == 0 then "Left screen"
-                 elif $n <= 3 and .key == $n - 1 then "Right screen"
-                 elif $n == 3 then "Middle screen"
-                 else "Screen \(.key + 1)" end)
-        })),
-        windows: ($w | map(
-          (."window-id" | tostring) as $id | .screen as $ns
-          | (."monitor-id" // ($m[] | select(.ns == $ns) | .id) // $m[0].id) as $screen
-          | {
-              id: $id, app: ."app-name", workspace: .workspace,
-              screen: (if any($m[]; .id == $screen) then $screen else $m[0].id end),
-              # A web page can put a placeholder of Alfred UI in its title, for
-              # example "{file:...}". The space makes it normal text.
-              title: ((if ."window-title" == "" then ."app-name" else ."window-title" end)
-                      | gsub("\\{(?=[a-z]+:)"; "{ ")),
-              # A window that AeroSpace does not manage is focused by its app.
-              win: (if .workspace == null then "\($id)/\(."app-pid")" else $id end),
-              focused: ($id == $focused),
-              image: (if $shots[$id] then {type: "file", src: $shots[$id]}
-                      elif ."app-bundle-path" then {type: "fileicon", src: ."app-bundle-path"}
-                      else {type: "symbol", src: "macwindow"} end)
-            })
-          | sort_by(.focused, (if .workspace == null then [2e9, ""]
-              else (.workspace | tonumber? // 1e9) as $n | [$n, .workspace] end)))
-      }' >"$tmp" || { rm -f "$tmp"; return 1; }
-  mv -f "$tmp" "$STATE"
+        noun: "window",
+        screens: ($screens | map({id, name})),
+        rows: ($w
+          | sort_by((."window-id" | tostring) == $focused, (if .workspace == null then [2e9, ""]
+              else (.workspace | tonumber? // 1e9) as $n | [$n, .workspace] end))
+          | map(
+            (."window-id" | tostring) as $id | screen as $screen
+            | (if ."window-title" == "" then ."app-name" else ."window-title" end) as $title
+            | {
+                uid: $id,
+                pid: ."app-pid",
+                # A window that AeroSpace does not manage is focused by its app.
+                pick: (if .workspace == null then "\($id)/\(."app-pid")" else $id end),
+                screen: $screen,
+                title: $title,
+                line2: ."app-name",
+                line3: (if .workspace == null then "Not tiled" else "Workspace \(.workspace)" end),
+                match: "\(."app-name") \($title) \(.workspace // "")",
+                focused: ($id == $focused or (.front and $screen != $here)),
+                image: (if $shots[$id] then {type: "file", src: $shots[$id]}
+                        elif ."app-bundle-path" then {type: "fileicon", src: ."app-bundle-path"}
+                        else {type: "symbol", src: "macwindow"} end)
+              }))
+      }' | panel_save
 }
 
 cmd_list() {
@@ -477,115 +484,8 @@ cmd_on_focus() {
   windows=$(all_windows) && write_state "$windows"
 }
 
-# The jq functions of the panel. The input is the state. A list has the id
-# "screen_<monitor id>". The variable "active" holds the id of the list that
-# has the selection. The variable "<list id>_row" holds the selected row, so
-# that a refresh keeps it. The other lists have no selection.
-# shellcheck disable=SC2016
-PANEL_JQ='
-  def list_id: "screen_\(.)";
-  def found($q): ($q | ascii_downcase | split(" ") | map(select(length > 0))) as $words
-    | .windows |= map(select("\(.app) \(.title) \(.workspace // "")" | ascii_downcase
-        | . as $text | all($words[]; . as $word | $text | contains($word))));
-  def row: {
-    uid: .id, win: .win,
-    "row_image.image": .image,
-    "row_title.text": .title,
-    "row_app.text": .app,
-    "row_place.text": ((if .workspace == null then "Not tiled" else "Workspace \(.workspace)" end)
-      + (if .focused then " · focused" else "" end))
-  };
-  # The first window is the selection.
-  def first_list: (.windows[0].screen // .screens[0].id) | list_id;
-  def lists($query): . as $s | .screens | map(.id as $id
-    | ($s.windows | map(select(.screen == $id))) as $w
-    | {id: ($id | list_id), name: .name, first: ($w[0].id // ""), rows: ($w | map(row)),
-       placeholder: (if $query == "" then "No windows" else "No match" end)});
-  def selection: first_list as $active | lists("")
-    | {active: $active} + (map({("\(.id)_row"): (if .id == $active then .first else "" end)}) | add);
-  def count: length | if . == 1 then "1 window" else "\(.) windows" end;
-  # The full lists. The height fits the longest list, from 2 to 5 rows.
-  def build: first_list as $active | selection as $sel | lists("") as $lists
-    | ([$lists[].rows | length] | max | if . < 2 then 2 elif . > 5 then 5 else . end) as $n
-    | {variables: $sel, replace: {ids: {screens: {
-        type: "view", layout: "inline", direction: "horizontal", spacing: 16,
-        components: ($lists | map({
-          type: "view", layout: "border", padding: 10, spacing: 8, cornerradius: 12,
-          background: "#88888822",
-          constraints: {size: {width: 440}},
-          components: [
-            {type: "view", layout: "border", constraints: {region: "top"}, components: [
-              {type: "label", text: .name, font: {size: 13, weight: "semibold"},
-               constraints: {region: "centre"}},
-              {id: "\(.id)_count", type: "label", text: (.rows | count), textalign: "right",
-               colour: "tertiaryLabelColor", font: {size: 12},
-               constraints: {region: "right", size: {width: 90}}}
-            ]},
-            {
-              id: .id, type: "dataview", placeholder: .placeholder, spacing: 2,
-              constraints: {region: "centre", size: {width: 420, height: ($n * 122)}},
-              behaviour: {selection: {allowempty: true}},
-              select: $sel["\(.id)_row"],
-              events: [
-                {triggers: "changed", action: {type: "json",
-                  variables: {("\(.id)_row"): "{value:self.selected.uid}"}, src: {}}}
-              ],
-              cell: {
-                height: 116,
-                init: {"cell.background": null},
-                selected: {"cell.background": "#8888884d"},
-                # A list sends no click event, so the row sends it.
-                root: {id: "cell", type: "view", layout: "border", padding: 8, spacing: 12,
-                  events: [{triggers: "clicked", action: {type: "script",
-                    src: "scripts/winpeek-ui", args: ["pick", "{data:win}"]}}],
-                  cornerradius: 8, components: [
-                    {id: "row_image", type: "imageview", resize: "fit", cornerradius: 5,
-                     constraints: {region: "left", size: {width: 178, height: 100}}},
-                    {type: "view", layout: "inline", direction: "vertical", spacing: 4,
-                     constraints: {region: "centre"}, components: [
-                      {id: "row_title", type: "label", text: "", font: {size: 13, weight: "medium"}},
-                      {id: "row_app", type: "label", text: "", colour: "secondaryLabelColor", font: {size: 12}},
-                      {id: "row_place", type: "label", text: "", colour: "tertiaryLabelColor", font: {size: 12}}
-                    ]}
-                  ]}
-              },
-              data: {type: "basic", src: .rows}
-            }
-          ]
-        }))
-      }}},
-      # Without this, Alfred uses the width of its theme and cuts the titles.
-      window: {resize: {width: (($lists | length) * 456 + 16), height: "auto"}}};
-  # New rows for the lists that are there.
-  def fill($query; $rows): {update: {ids: (lists($query) | map({
-      (.id): {placeholder: .placeholder, select: $rows["\(.id)_row"], data: {type: "basic", src: .rows}},
-      "\(.id)_count": {text: (.rows | count)}
-    }) | add)}};
-'
-
-# Show one message in the place of the lists.
-panel_message() {
-  jq -nc --arg text "$1" '{replace: {ids: {screens: {type: "view", layout: "border",
-    components: [{type: "label", text: $text, textalign: "centre", colour: "secondaryLabelColor",
-      constraints: {region: "centre", size: {width: 440, height: 120}}}]}}}}'
-}
-
-# Alfred shows the panel when this command ends, so it must be fast. It reads
-# only the state file.
-panel_open() {
-  local state
-  : >"$QUERY"
-  : >"$SHOWN"
-  if ! state=$(cat "$STATE" 2>/dev/null) || [ -z "$state" ]; then
-    panel_message "Reading the windows…"
-    return
-  fi
-  printf '%s\n' "$state" >"$SHOWN"
-  jq -c "$PANEL_JQ build" <<<"$state"
-}
-
 panel_refresh() {
-  local windows id query shown state
+  local windows id
   if ! windows=$(all_windows); then
     panel_message "AeroSpace does not answer"
     return
@@ -597,64 +497,71 @@ panel_refresh() {
   capture_missing "$(window_pairs "$windows")"
   write_state "$windows"
   capture_later
-  shown=$(cat "$SHOWN" 2>/dev/null)
-  state=$(cat "$STATE")
-  if [ "$shown" = "$state" ]; then
-    echo '{}'
-    return
+  panel_show
+}
+
+# Ask an app to quit. The app can still ask about work that is not saved.
+quit_app() {
+  osascript -l JavaScript -e 'ObjC.import("AppKit");
+    function run(argv) {
+      const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
+      return !app.isNil() && app.terminate;
+    }' "$1" >/dev/null 2>&1
+}
+
+# Usage: panel_end <close|quit> <id>...
+# Remove the rows only after the window or the app is gone. If it stays, the
+# app probably asks about work that is not saved. Then close the panel and
+# focus the window, so that the user sees the question. AeroSpace cannot close
+# a window that it does not manage, so "close" also only focuses such a window.
+panel_end() {
+  local mode=$1 value pid picks i
+  shift
+  value=$(panel_value "$@") || { echo '{}'; return; }
+  if [ "$mode" = quit ]; then
+    # Ask for the pid now, because the state can be old.
+    case "$value" in
+      */*) pid=${value#*/} ;;
+      *) pid=$(aero_windows 2>/dev/null \
+        | jq -r --arg id "$value" '.[] | select((."window-id" | tostring) == $id) | ."app-pid"') ;;
+    esac
+    [ -n "$pid" ] || { panel_drop "$value"; return; }
+    picks=$(jq -r --argjson pid "$pid" --arg first "$value" \
+      '[$first] + ([.rows[] | select(.pid == $pid) | .pick] - [$first]) | .[]' "$PANEL_SHOWN")
+    quit_app "$pid"
+  else
+    case "$value" in */*) panel_pick "$value"; return ;; esac
+    picks=$value
+    aerospace close --window-id "$value" >/dev/null 2>&1
   fi
-  printf '%s\n' "$state" >"$SHOWN"
-  query=$(cat "$QUERY" 2>/dev/null)
-  # Alfred puts the values of the variables into the output. Thus the lists
-  # keep the row that is selected at that time.
-  jq -c --arg q "$query" --arg shown "$shown" "$PANEL_JQ"'
-    if [$shown | fromjson? | .screens][0] != .screens then build
-    else (.screens | map("\(.id | list_id)_row" | {(.): "{var:\(.)}"}) | add) as $rows
-      | found($q) | fill($q; $rows) end' <<<"$state"
-}
-
-panel_search() {
-  printf '%s' "$1" >"$QUERY"
-  jq -c --arg q "$1" "$PANEL_JQ"' found($q) | selection as $sel
-    | {variables: $sel} + fill($q; $sel)' "$SHOWN"
-}
-
-# Go to the next list that has windows. After the last list comes the first.
-panel_move() {
-  jq -c --arg q "$(cat "$QUERY" 2>/dev/null)" --arg to "$1" --arg active "$2" "$PANEL_JQ"'
-    found($q) | lists($q) | (map(.id) | index($active) // 0) as $i
-    | (if $to == "left" then .[:$i] | reverse else .[$i + 1:] end) as $near
-    | (if $to == "left" then .[$i + 1:] | reverse else .[:$i] end) as $far
-    | ($near + $far | map(select(.first != ""))[0]) as $next
-    | if $next == null then {} else {
-        variables: {active: $next.id, "\($active)_row": "", "\($next.id)_row": $next.first},
-        functions: {ids: {($active): "selectnone", ($next.id): "selectfirst"}}
-      } end' "$SHOWN"
-}
-
-# Close the panel and give the window to the workflow, which focuses it. Enter
-# gives one value for each list. A list with no selection, or a screen that is
-# not there, gives a value that is not a window.
-panel_pick() {
-  local value
-  for value in "$@"; do
-    if [[ $value =~ ^[0-9]+(/[0-9]+)?$ ]]; then
-      printf '{"finish":{"args":"%s"}}\n' "$value"
+  for ((i = 0; i < 15; i++)); do
+    if [ "$mode" = quit ]; then
+      kill -0 "$pid" 2>/dev/null
+    else
+      # If AeroSpace does not answer, the window is not gone.
+      aero_windows 2>/dev/null | jq -e --arg id "$value" \
+        'any(.[]; (."window-id" | tostring) == $id)' >/dev/null
+      [ $? -ne 1 ]
+    fi || {
+      # shellcheck disable=SC2086 # one word for each row
+      panel_drop $picks
       return
-    fi
+    }
+    sleep 0.1
   done
-  echo '{}'
+  panel_pick "$value"
 }
 
 cmd_panel() {
   [ -d "$CACHE" ] || { mkdir -p "$CACHE" && chmod 700 "$CACHE"; }
   case "${1:-}" in
-    open) panel_open ;;
+    open) panel_open "Reading the windows…" ;;
     refresh) panel_refresh ;;
     search) panel_search "${2:-}" ;;
     move) panel_move "${2:-}" "${3:-}" ;;
     pick) shift; panel_pick "$@" ;;
-    *) echo "usage: winpeek panel open|refresh|search [words]|move <left|right> <list>|pick <id>..." >&2; return 2 ;;
+    close | quit) panel_end "$@" ;;
+    *) echo "usage: winpeek panel open|refresh|search [words]|move <left|right> <list>|pick <id>...|close <id>...|quit <id>..." >&2; return 2 ;;
   esac
 }
 
@@ -678,5 +585,5 @@ case "${1:-}" in
   on-focus) cmd_on_focus ;;
   focus) shift; cmd_focus "$@" ;;
   panel) shift; cmd_panel "$@" ;;
-  *) sed -n '2,21p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,24p' "$SELF" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

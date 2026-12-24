@@ -189,6 +189,19 @@ function allTabs() {
   return tabs;
 }
 
+// screenOf: the number of the screen that has the largest part of the window,
+// from 1. The bounds measure y from the top of the first screen, and the
+// frames of NSScreen measure y from its bottom.
+function screenOf(b, frames) {
+  const part = (a, len, start, size) => Math.min(a + len, start + size) - Math.max(a, start);
+  const areas = frames.map((f) => {
+    const top = frames[0].size.height - f.origin.y - f.size.height;
+    return Math.max(0, part(b.x, b.width, f.origin.x, f.size.width)) *
+      Math.max(0, part(b.y, b.height, top, f.size.height));
+  });
+  return areas.indexOf(Math.max(...areas)) + 1;
+}
+
 function tabById(id) {
   const tab = allTabs().find((t) => t.id === String(id));
   if (!tab) throw new Error(`Vivaldi has no tab ${id}`);
@@ -607,6 +620,47 @@ function run(argv) {
             match: `${t.title} ${t.url} ${w ? w.name : ''}`,
             // Shift or ⌘Y shows the screenshot at full size.
             ...(shot ? { icon: { path: shot }, quicklookurl: shot } : { icon }),
+          };
+        }),
+      });
+    }
+    case 'panel': {
+      // The tabs and the windows for the panel (drv_panel in vivaldi.sh).
+      // The windows are in the order from front to back. "active" is the id of
+      // the active tab. "screen" is the number of the NSScreen that has most of
+      // the window, from 1.
+      const ws = readWorkspaces(prefsPath);
+      const session = sessionWorkspaces(prefsPath);
+      const tabs = allTabs();
+      const env = ObjC.deepUnwrap($.NSProcessInfo.processInfo.environment);
+      const shots = tabShots(env.BROWSER_SHOTS, new Set(tabs.map((t) => t.id)), vivaldiStart());
+      const w = Application('Vivaldi').windows;
+      const ids = w.id();
+      const actives = w.activeTab.id();
+      const titles = w.activeTab.title();
+      const bounds = w.bounds();
+      const frames = ObjC.unwrap($.NSScreen.screens).map((x) => x.frame);
+      return JSON.stringify({
+        windows: ids.map((id, i) => {
+          const t = tabs.find((x) => x.id === String(actives[i]));
+          return {
+            id: String(id),
+            // See check 8 in vivaldi.sh.
+            title: titles[i] || (t && isHidden(t.url) ? 'Start Page' : ''),
+            active: String(actives[i]),
+            screen: screenOf(bounds[i], frames),
+          };
+        }),
+        tabs: tabs.filter((t) => !isHidden(t.url)).map((t) => {
+          const pos = positionOfTab(ws, session, t);
+          const space = pos ? ws.list[pos - 1] : null;
+          return {
+            id: t.id,
+            window: String(t.windowId),
+            title: t.title || t.url,
+            url: t.url,
+            space: space ? `${space.emoji ? `${space.emoji} ` : ''}${space.name}` : 'No workspace',
+            shot: shots.get(t.id) || null,
           };
         }),
       });

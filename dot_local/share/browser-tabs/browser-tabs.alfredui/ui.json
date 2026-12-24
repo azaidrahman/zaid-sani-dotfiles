@@ -1,0 +1,194 @@
+{
+  "bundleid": "com.zaid.browser-tabs.ui",
+  "log": {
+    "level": "warning",
+    "internal": true,
+    "path": "browser-tabs.log",
+    "timestamp": true
+  },
+  "window": {
+    "padding": 16,
+    "root": {
+      "id": "root",
+      "type": "view",
+      "layout": "border",
+      "spacing": 12,
+      "events": [
+        {
+          "triggers": "preload",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "open"
+            ]
+          }
+        },
+        {
+          "triggers": "launched",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "refresh"
+            ],
+            "async": true
+          }
+        }
+      ],
+      "shortcuts": [
+        {
+          "shortcut": "↑",
+          "action": {
+            "type": "function",
+            "src": "{var:active}",
+            "args": "selectup"
+          }
+        },
+        {
+          "shortcut": "↓",
+          "action": {
+            "type": "function",
+            "src": "{var:active}",
+            "args": "selectdown"
+          }
+        },
+        {
+          "shortcut": "←",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "move",
+              "left",
+              "{var:active}"
+            ]
+          }
+        },
+        {
+          "shortcut": "→",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "move",
+              "right",
+              "{var:active}"
+            ]
+          }
+        },
+        {
+          "shortcut": "⌘↩",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "pick",
+              "--new",
+              "{value:screen_1.selected.pick}",
+              "{value:screen_2.selected.pick}",
+              "{value:screen_3.selected.pick}",
+              "{value:screen_4.selected.pick}",
+              "{value:screen_5.selected.pick}",
+              "{value:screen_6.selected.pick}",
+              "{value:screen_7.selected.pick}",
+              "{value:screen_8.selected.pick}"
+            ]
+          }
+        },
+        {
+          "shortcut": "⌘⌫",
+          "action": {
+            "type": "script",
+            "src": "scripts/browser-tabs-ui",
+            "args": [
+              "close",
+              "{value:screen_1.selected.pick}",
+              "{value:screen_2.selected.pick}",
+              "{value:screen_3.selected.pick}",
+              "{value:screen_4.selected.pick}",
+              "{value:screen_5.selected.pick}",
+              "{value:screen_6.selected.pick}",
+              "{value:screen_7.selected.pick}",
+              "{value:screen_8.selected.pick}"
+            ]
+          }
+        }
+      ],
+      "components": [
+        {
+          "id": "search",
+          "type": "textfield",
+          "text": "",
+          "placeholder": "Search the open tabs",
+          "focus": true,
+          "focusring": false,
+          "bordered": false,
+          "background": null,
+          "font": {
+            "size": 24
+          },
+          "textinsets": {
+            "horizontal": 4,
+            "vertical": 4
+          },
+          "constraints": {
+            "region": "top"
+          },
+          "events": [
+            {
+              "triggers": "changed",
+              "action": {
+                "type": "script",
+                "src": "scripts/browser-tabs-ui",
+                "args": [
+                  "search",
+                  "{value:search.text}"
+                ]
+              }
+            },
+            {
+              "triggers": "actioned",
+              "action": {
+                "type": "script",
+                "src": "scripts/browser-tabs-ui",
+                "args": [
+                  "pick",
+                  "{value:screen_1.selected.pick}",
+                  "{value:screen_2.selected.pick}",
+                  "{value:screen_3.selected.pick}",
+                  "{value:screen_4.selected.pick}",
+                  "{value:screen_5.selected.pick}",
+                  "{value:screen_6.selected.pick}",
+                  "{value:screen_7.selected.pick}",
+                  "{value:screen_8.selected.pick}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "screens",
+          "type": "view",
+          "layout": "border",
+          "constraints": {
+            "region": "centre"
+          },
+          "components": []
+        },
+        {
+          "type": "label",
+          "text": "↑ ↓  tab     ← →  window     ↩  open     ⌘↩  new window     ⌘⌫  close",
+          "textalign": "centre",
+          "colour": "secondaryLabelColor",
+          "font": {
+            "size": 11
+          },
+          "constraints": {
+            "region": "bottom"
+          }
+        }
+      ]
+    }
+  }
+}

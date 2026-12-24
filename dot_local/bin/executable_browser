@@ -9,6 +9,8 @@
 #   browser tabs                    print the open tabs as Alfred JSON for
 #                                   the grid of the Browser Tabs workflow
 #                                   (see "The tab grid" below)
+#   browser panel <command>         print one action for the tab panel (see
+#                                   "The tab panel" below)
 #   browser close-tab <win> <tab>   close a tab that "browser tabs" printed
 #   browser snap [<win> <tab>]      take a screenshot of the active tab of
 #                                   each window, or only of that tab
@@ -37,7 +39,7 @@
 # Each browser has a driver: $BROWSER_HOME/drivers/<name>.sh. A driver sets
 # DRIVER_APP and DRIVER_BUNDLE, and defines one function for each action that
 # it can do: drv_space, drv_space_window, drv_no_space, drv_tab, drv_tabs,
-# drv_focus_tab, drv_tab_window, drv_close_tab, drv_snap, drv_focus_url,
+# drv_panel, drv_focus_tab, drv_tab_window, drv_close_tab, drv_snap, drv_focus_url,
 # drv_open_in, drv_open_window, drv_float, and drv_current_space.
 # If the driver cannot do an action, or the action fails, the command shows a
 # notification. "browser tabs" and "browser bookmarks" show the error as an
@@ -49,7 +51,20 @@
 # Exit status: 0 success, 1 the action failed, 2 the action, the driver, the
 # space, or the tab is not known or not supported.
 #
-# The tab grid: the Alfred workflow "Browser Tabs" (Hyper =) shows the output
+# The tab panel: Hyper = opens a panel of Alfred UI with one list of tabs for
+# each window, in a box for each screen. The panel is in ~/.local/share/browser-tabs/, and it uses the
+# functions of ~/.local/share/alfred-lists/panel.sh. The commands are:
+#   open                   show the tabs from the state file
+#   refresh                read the tabs again, and show the changes
+#   search [<words>]       show the tabs that contain all the words
+#   move <left|right> <list>
+#                          go to the next list
+#   pick [--new] <tab>...  close the panel, and focus the tab. With --new,
+#                          move the tab to a new window
+#   close <tab>...         close the tab, and keep the panel open
+# "browser snap" also writes the state file, so the panel opens with new data.
+#
+# The tab grid: the keyword "tabs" of the workflow shows the output
 # of "browser tabs" in a grid. Each tab shows its last screenshot, from
 # $BROWSER_SHOTS. A tab gets a screenshot when the user looks at it (the
 # Vivaldi watcher asks Alfred to run "browser snap"), and when the grid opens.
@@ -80,6 +95,7 @@ if [ -z "${KARABINER_CLI:-}" ]; then
 fi
 state_file="${XDG_STATE_HOME:-$HOME/.local/state}/browser/current"
 BROWSER_DRIVER_NAME=""
+PANEL_LIB="${PANEL_LIB:-$HOME/.local/share/alfred-lists/panel.sh}"
 # The time in seconds between two screenshots that the grid starts.
 GRID_SNAP_EVERY=10
 
@@ -118,8 +134,10 @@ save_shot() {
   if screencapture -x -o -t jpg -l "$1" "$tmp" 2> /dev/null && [ -s "$tmp" ]; then
     sips -Z 1200 "$tmp" > /dev/null 2>&1
     stamp="$(date +%s)$$"
-    rm -f "$BROWSER_SHOTS/$2"-*.jpg
     mv "$tmp" "$BROWSER_SHOTS/$2-$stamp.jpg"
+    if declare -F panel_clean_shots > /dev/null; then
+      panel_clean_shots "$BROWSER_SHOTS/$2-$stamp.jpg" "$BROWSER_SHOTS/$2"-*.jpg
+    fi
   else
     rm -f "$tmp"
     return 1
@@ -139,21 +157,27 @@ set_key() {
   "$KARABINER_CLI" --set-variables "{\"browser_tabs_open\":$1}" > /dev/null 2>&1
 }
 
+# fresh_shots: take new screenshots in the background if the last ones are old.
+fresh_shots() {
+  mkdir -p "$BROWSER_SHOTS"
+  chmod 700 "$BROWSER_SHOTS"
+  if declare -F drv_snap > /dev/null && stale "$BROWSER_SHOTS/.last-snap" "$GRID_SNAP_EVERY"; then
+    touch "$BROWSER_SHOTS/.last-snap"
+    "$0" snap < /dev/null > /dev/null 2>&1 &
+  fi
+}
+
 # grid_extras: work for the grid that runs in the background, so that the
-# grid shows with no wait. Take new screenshots if the last ones are old.
-# Give Command+Backspace to the grid until the Alfred window closes. Each run
+# grid shows with no wait. The panel reads Command+Backspace itself, so it does
+# not use this. Give Command+Backspace to the grid until the Alfred window closes. Each run
 # writes its own token. A watcher of an older run then does not set the
 # variable to 0, for example when the workflow opens the grid again. The
 # trap sets the variable to 0 also if a signal stops the watcher. If the
 # variable stays 1, Command+Backspace sends Option+Return in all apps.
 grid_extras() {
-  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/browser" self=$0 token=$$
-  mkdir -p "$dir" "$BROWSER_SHOTS"
-  chmod 700 "$BROWSER_SHOTS"
-  if declare -F drv_snap > /dev/null && stale "$BROWSER_SHOTS/.last-snap" "$GRID_SNAP_EVERY"; then
-    touch "$BROWSER_SHOTS/.last-snap"
-    "$self" snap < /dev/null > /dev/null 2>&1 &
-  fi
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/browser" token=$$
+  mkdir -p "$dir"
+  fresh_shots
   echo "$token" > "$dir/grid-token"
   set_key 1
   (
@@ -165,8 +189,63 @@ grid_extras() {
   ) < /dev/null > /dev/null 2>&1 &
 }
 
+# load_panel: source the functions of the panel. The state shows the titles of
+# the tabs, so the directory has mode 0700. The functions run "aerospace" and
+# "jq" by name.
+load_panel() {
+  umask 077
+  PATH="$PATH:${AEROSPACE_BIN%/*}"
+  PANEL_DIR="${BROWSER_PANEL_DIR:-$HOME/Library/Caches/browser/panel}"
+  # shellcheck disable=SC2034 # panel.sh uses it.
+  PANEL_SCRIPT=scripts/browser-tabs-ui
+  [ -d "$PANEL_DIR" ] || mkdir -p "$PANEL_DIR" || return 1
+  [ -r "$PANEL_LIB" ] || return 1
+  # shellcheck source=dot_local/share/alfred-lists/panel.sh
+  . "$PANEL_LIB"
+}
+
+# panel_read: write the state file. Fail if the driver cannot do it.
+panel_read() {
+  declare -F drv_panel > /dev/null && drv_panel "$(panel_screens)" 2> /dev/null | panel_save
+}
+
+# tab_panel <command> [<arguments>]
+tab_panel() {
+  local cmd=${1:-} tab
+  [ $# -gt 0 ] && shift
+  case "$cmd" in
+    open)
+      panel_open "Reading the tabs…"
+      # Do not hold the output, because Alfred waits for its end.
+      fresh_shots < /dev/null > /dev/null 2>&1 &
+      ;;
+    refresh)
+      if panel_read; then
+        panel_show
+      else
+        rm -f "$PANEL_STATE"
+        panel_message "$DRIVER_APP is not running, or it has no tab panel"
+      fi
+      ;;
+    search) panel_search "${1:-}" ;;
+    move) panel_move "${1:-}" "${2:-}" ;;
+    pick) panel_pick "$@" ;;
+    close)
+      # Vivaldi needs a quarter of a second, so remove the row first.
+      if tab=$(panel_value "$@"); then
+        panel_drop "$tab"
+        # shellcheck disable=SC2086 # "<window id> <tab id>"
+        "$0" close-tab $tab < /dev/null > /dev/null 2>&1 &
+      else
+        echo '{}'
+      fi
+      ;;
+    *) usage ;;
+  esac
+}
+
 usage() {
-  sed -n '3,35s/^# \{0,1\}//p' "$0" >&2
+  sed -n '3,37s/^# \{0,1\}//p' "$0" >&2
   fail 2 "unknown action: ${action:-none}"
 }
 
@@ -262,7 +341,7 @@ case "$action" in
     echo "browser: now using $1"
     exit 0
     ;;
-  space | space-window | no-space | tab | tabs | bookmarks | focus-tab | tab-window | \
+  space | space-window | no-space | tab | tabs | panel | bookmarks | focus-tab | tab-window | \
     close-tab | snap | open | open-in | open-window) ;;
   *) usage ;;
 esac
@@ -293,13 +372,20 @@ case "$action" in
     grid_extras
     call drv_tabs
     ;;
+  panel)
+    load_panel || fail 1 "cannot load $PANEL_LIB"
+    tab_panel "$@"
+    ;;
   close-tab)
     [ $# -eq 2 ] || usage
     call drv_close_tab "$@"
     ;;
   snap)
     [ $# -eq 0 ] || [ $# -eq 2 ] || usage
+    load_panel
     call drv_snap "$@"
+    declare -F panel_screens > /dev/null && panel_read
+    exit 0
     ;;
   bookmarks)
     # The bookmarks of the current space come first. A driver that cannot
